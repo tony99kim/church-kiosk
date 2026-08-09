@@ -24,10 +24,34 @@ export function useOrders(): Order[] {
       return () => { dead = true; es?.close(); };
     }
 
-    const worker = new SharedWorker('/sse-worker.js');
-    worker.port.onmessage = (e) => { const o = safeParse(e.data); if (o) setOrders(o); };
-    worker.port.start();
-    return () => worker.port.close();
+    let dead = false;
+    let es: EventSource | undefined;
+
+    const connectDirect = () => {
+      if (dead) return;
+      es = new EventSource('/api/events');
+      es.onmessage = (e) => { const o = safeParse(e.data); if (o) setOrders(o); };
+      es.onerror = () => { es?.close(); if (!dead) setTimeout(connectDirect, 2000); };
+    };
+
+    let worker: SharedWorker;
+    try {
+      worker = new SharedWorker('/sse-worker.js');
+      worker.onerror = () => {
+        // SharedWorker 실패 시 (Safari 등) 직접 EventSource로 폴백
+        connectDirect();
+      };
+      worker.port.onmessage = (e) => { const o = safeParse(e.data); if (o) setOrders(o); };
+      worker.port.start();
+    } catch {
+      connectDirect();
+    }
+
+    return () => {
+      dead = true;
+      es?.close();
+      worker?.port.close();
+    };
   }, []);
 
   return orders;
