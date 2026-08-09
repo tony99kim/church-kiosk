@@ -60,6 +60,16 @@ export default function AdminPage() {
     o.cafeStatus === 'preparing' || o.cafeStatus === 'ready' ||
     o.foodStatus === 'preparing' || o.foodStatus === 'ready'
   );
+  const todayStr = todayKST();
+  const pickedOrders = allOrders.filter(o => {
+    const inActive = o.cafeStatus === 'preparing' || o.cafeStatus === 'ready' ||
+      o.foodStatus === 'preparing' || o.foodStatus === 'ready';
+    if (inActive) return false;
+    if (o.cafeStatus !== 'picked' && o.foodStatus !== 'picked') return false;
+    const d = new Date(o.createdAt + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return d === todayStr;
+  });
+  const [showPicked, setShowPicked] = useState(false);
 
   const [optItem, setOptItem]     = useState<MenuItem | null>(null);
   const [editGroups, setEditGroups] = useState<EditGroup[]>([]);
@@ -443,6 +453,42 @@ export default function AdminPage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* 완료된 주문 (오늘) */}
+          {pickedOrders.length > 0 && (
+            <div className="mt-4">
+              <button onClick={() => setShowPicked(o => !o)}
+                className="w-full flex items-center justify-between px-4 py-3 bg-slate-100 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-200">
+                <span>완료된 주문 ({pickedOrders.length}건) — 잘못 수령 시 여기서 취소</span>
+                <span>{showPicked ? '▲' : '▼'}</span>
+              </button>
+              {showPicked && (
+                <div className="grid grid-cols-2 gap-3 mt-3">
+                  {pickedOrders.sort((a, b) => a.id - b.id).map(order => {
+                    const cafeList = Object.entries(order.cafeItems).filter(([, n]) => n > 0).map(([n, q]) => q > 1 ? `${n}×${q}` : n).join(', ');
+                    const foodList = Object.entries(order.foodItems).filter(([, n]) => n > 0).map(([n, q]) => q > 1 ? `${n}×${q}` : n).join(', ');
+                    const optStr = Object.entries(order.itemOptions ?? {}).map(([, opts]) => formatOpts(opts)).filter(Boolean).join(' / ');
+                    return (
+                      <div key={order.id} className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 opacity-70">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-xl font-black text-slate-500">#{order.id} <span className="text-xs font-normal text-slate-400">수령완료</span></span>
+                          <button onClick={() => cancelOrder(order.id)}
+                            className="text-xs bg-red-50 text-red-500 border border-red-200 px-3 py-1.5 rounded-lg font-bold hover:bg-red-100">
+                            통계 제외
+                          </button>
+                        </div>
+                        <div className="space-y-1">
+                          {cafeList && <p className="text-sm text-slate-600">☕ {cafeList}</p>}
+                          {foodList && <p className="text-sm text-slate-600">🍱 {foodList}</p>}
+                          {optStr && <p className="text-xs text-blue-500">{optStr}</p>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
