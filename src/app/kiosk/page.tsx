@@ -3,7 +3,6 @@ import { useState, useEffect, useRef } from 'react';
 import type { MenuItem } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
 import { useMenus } from '@/lib/useMenus';
-import MenuArt from '../MenuArt';
 import WinterScene from '../WinterScene';
 
 const DONE_SCREEN_MS = 10_000;
@@ -72,28 +71,22 @@ function MenuCard({ item, totalQty, onOpen }: MenuCardProps) {
   const [, title, detail] = item.name.match(/^(.+?)\s*\((.+)\)$/) ?? [null, item.name, ''];
   return (
     <button type="button" onClick={soldOut ? undefined : onOpen} disabled={soldOut}
-      className={`relative flex flex-col overflow-hidden rounded-2xl border-3 bg-white text-left transition-transform ${
+      className={`relative flex min-h-36 flex-col rounded-2xl border-3 bg-white p-3 text-left xl:p-4 transition-transform ${
         soldOut ? 'cursor-not-allowed border-white' : inCart ? 'border-accent active:scale-[.97]' : 'border-white active:scale-[.97]'
       }`}>
-      <span className={`flex w-full justify-center rounded-t-xl py-3 ${item.type === 'cafe' ? 'bg-tile-cafe' : 'bg-tile-food'} ${soldOut ? 'opacity-35 grayscale' : ''}`}>
-        <MenuArt name={item.name} type={item.type} className="h-24" />
-      </span>
-      {soldOut && (
-        <span className="absolute top-3 right-3 rounded-full bg-ink px-3 py-1 text-sm font-bold text-white">품절</span>
-      )}
       {inCart && !soldOut && (
-        <span className="absolute top-3 right-3 flex h-9 min-w-9 items-center justify-center rounded-full bg-accent px-2 text-lg font-bold text-white tabular-nums">
+        <span className="absolute -top-3 -right-2 flex h-9 min-w-9 items-center justify-center rounded-full bg-accent px-2 text-lg font-bold text-white tabular-nums">
           {totalQty}
         </span>
       )}
-      <span className="flex w-full flex-1 flex-col px-3 pt-3 pb-3">
-        <span className={`text-lg leading-snug font-bold tracking-tight ${soldOut ? 'text-sub line-through' : ''}`}>{title}</span>
-        {detail && <span className="text-sm leading-snug text-sub">{detail}</span>}
-        {item.optionGroups.length > 0 && !soldOut && <span className="mt-0.5 text-sm text-sub">옵션 선택</span>}
-        <span className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 pt-1.5">
-          <span className={`text-lg font-semibold tabular-nums ${soldOut ? 'text-sub' : ''}`}>{won(item.price)}</span>
-          {item.stock !== null && item.stock > 0 && <span className="text-sm font-bold text-accent">잔여 {item.stock}개</span>}
-        </span>
+      <span className={`text-lg leading-snug font-bold tracking-tight xl:text-xl ${soldOut ? 'text-sub line-through' : ''}`}>{title}</span>
+      {detail && <span className="mt-0.5 text-base leading-snug text-sub">{detail}</span>}
+      {item.description && <span className="mt-1 text-base leading-snug text-sub">{item.description}</span>}
+      <span className="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-2 pt-3">
+        <span className={`text-xl font-semibold tabular-nums ${soldOut ? 'text-sub' : ''}`}>{won(item.price)}</span>
+        {soldOut ? <span className="rounded-full bg-ink px-3 py-1 text-sm font-bold text-white">품절</span>
+          : item.stock !== null ? <span className="text-base font-bold text-accent">잔여 {item.stock}개</span>
+          : item.optionGroups.length > 0 && <span className="text-base text-sub">옵션 선택</span>}
       </span>
     </button>
   );
@@ -103,7 +96,7 @@ function MenuSection({ title, items, itemQty, onOpen }: { title: string; items: 
   return (
     <section>
       <h2 className="mb-3 text-xl font-bold tracking-tight">{title}</h2>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(165px,1fr))] gap-3">
         {items.map(item => <MenuCard key={item.id} item={item} totalQty={itemQty(item.id)} onOpen={() => onOpen(item)} />)}
         {items.length === 0 && <p className="col-span-full py-8 text-center text-sub">메뉴 없음</p>}
       </div>
@@ -442,6 +435,7 @@ export default function KioskPage() {
             <div className="px-6 pt-5 pb-4 border-b border-line flex items-start justify-between shrink-0">
               <div>
                 <h3 className="text-2xl font-bold tracking-tight">{modal.name}</h3>
+                {modal.description && <p className="mt-1 text-base text-sub">{modal.description}</p>}
                 <p className="text-lg font-semibold mt-0.5">{won(modal.price)}</p>
               </div>
               <button type="button" onClick={() => { setModal(null); setEditingKey(null); }} aria-label="닫기" className="-mr-3 -mt-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-3xl leading-none text-sub active:bg-soft">×</button>

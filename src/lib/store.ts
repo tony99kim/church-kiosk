@@ -21,6 +21,7 @@ export interface MenuItem {
   id: number;
   name: string;
   type: 'cafe' | 'food';
+  description: string;  // 주문 화면에서 이름 아래에 보이는 설명 (없으면 빈칸)
   price: number;
   sortOrder: number;
   stock: number | null; // null = 무제한, 0 = 품절
@@ -357,7 +358,7 @@ export async function resetOrders(date?: string): Promise<void> {
 export async function getMenuItems(): Promise<MenuItem[]> {
   const db = await getDb();
   const [items, groups, options] = await Promise.all([
-    db<{ id: number; name: string; type: 'cafe' | 'food'; price: number; sort_order: number; stock: number | null }[]>`
+    db<{ id: number; name: string; type: 'cafe' | 'food'; description: string; price: number; sort_order: number; stock: number | null }[]>`
       SELECT * FROM kiosk.menu_items ORDER BY type, sort_order, id`,
     db<{ id: number; menu_item_id: number; name: string; required: boolean; max_qty: number }[]>`
       SELECT * FROM kiosk.option_groups ORDER BY sort_order, id`,
@@ -365,7 +366,7 @@ export async function getMenuItems(): Promise<MenuItem[]> {
       SELECT * FROM kiosk.option_items ORDER BY sort_order, id`,
   ]);
   return items.map(m => ({
-    id: m.id, name: m.name, type: m.type, price: m.price, sortOrder: m.sort_order, stock: m.stock,
+    id: m.id, name: m.name, type: m.type, description: m.description, price: m.price, sortOrder: m.sort_order, stock: m.stock,
     optionGroups: groups.filter(g => g.menu_item_id === m.id).map(g => ({
       id: g.id, name: g.name, required: g.required, maxQty: g.max_qty,
       options: options.filter(o => o.group_id === g.id)
@@ -374,14 +375,14 @@ export async function getMenuItems(): Promise<MenuItem[]> {
   }));
 }
 
-export async function addMenuItem(name: string, type: 'cafe' | 'food', price: number, stock: number | null = null): Promise<MenuItem> {
+export async function addMenuItem(name: string, type: 'cafe' | 'food', price: number, stock: number | null = null, description = ''): Promise<MenuItem> {
   return withWriteLock(async tx => {
     const [m] = await tx<{ id: number; sort_order: number }[]>`
-      INSERT INTO kiosk.menu_items (name, type, price, stock, sort_order)
-      SELECT ${name}, ${type}, ${price}::int, ${stock}::int, COALESCE(MAX(sort_order), 0) + 1
+      INSERT INTO kiosk.menu_items (name, type, price, stock, description, sort_order)
+      SELECT ${name}, ${type}, ${price}::int, ${stock}::int, ${description}, COALESCE(MAX(sort_order), 0) + 1
       FROM kiosk.menu_items WHERE type = ${type}
       RETURNING id, sort_order`;
-    return { id: m.id, name, type, price, sortOrder: m.sort_order, stock, optionGroups: [] };
+    return { id: m.id, name, type, description, price, sortOrder: m.sort_order, stock, optionGroups: [] };
   });
 }
 
@@ -420,7 +421,7 @@ async function fillMissingPrices(tx: Sql, rows: DbRow[], prices: Qtys): Promise<
   }
 }
 
-export async function updateMenuItem(id: number, data: { name?: string; price?: number }): Promise<void> {
+export async function updateMenuItem(id: number, data: { name?: string; price?: number; description?: string }): Promise<void> {
   await withWriteLock(async tx => {
     const [item] = await tx<{ name: string; price: number }[]>`SELECT name, price FROM kiosk.menu_items WHERE id = ${id}`;
     if (!item) return;
@@ -429,6 +430,7 @@ export async function updateMenuItem(id: number, data: { name?: string; price?: 
       await tx`UPDATE kiosk.menu_items SET price = ${data.price} WHERE id = ${id}`;
     }
     if (data.name !== undefined) await tx`UPDATE kiosk.menu_items SET name = ${data.name} WHERE id = ${id}`;
+    if (data.description !== undefined) await tx`UPDATE kiosk.menu_items SET description = ${data.description} WHERE id = ${id}`;
   });
 }
 

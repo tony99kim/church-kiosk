@@ -37,9 +37,10 @@ export default function AdminPage() {
   const [newType, setNewType]   = useState<'cafe' | 'food'>('cafe');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
+  const [newDescription, setNewDescription] = useState('');
   const [editingStockId, setEditingStockId] = useState<number | null>(null);
   const [editingStockVal, setEditingStockVal] = useState('');
-  const [editingField, setEditingField] = useState<{ id: number; field: 'name' | 'price'; val: string } | null>(null);
+  const [editingField, setEditingField] = useState<{ id: number; field: 'name' | 'price' | 'description'; val: string } | null>(null);
   const todayKST = () => { const kst = new Date(Date.now() + 9 * 60 * 60 * 1000); return kst.toISOString().slice(0, 10); };
   const [selectedDate, setSelectedDate] = useState<string>(todayKST());
   const [availableDates, setAvailableDates] = useState<string[]>([]);
@@ -54,6 +55,8 @@ export default function AdminPage() {
     if (!editingField) return;
     const body = editingField.field === 'name'
       ? { name: editingField.val.trim() }
+      : editingField.field === 'description'
+      ? { description: editingField.val.trim() }
       : { price: Number(editingField.val) || 0 };
     await adminFetch(`/api/menu/${editingField.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -184,9 +187,9 @@ export default function AdminPage() {
     const stockVal = newStock.trim() === '' ? null : Number(newStock);
     await adminFetch('/api/menu', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newName.trim(), type: newType, price: Number(newPrice) || 0, stock: stockVal }),
+      body: JSON.stringify({ name: newName.trim(), type: newType, price: Number(newPrice) || 0, stock: stockVal, description: newDescription.trim() }),
     });
-    setNewName(''); setNewPrice(''); setNewStock(''); loadMenus();
+    setNewName(''); setNewPrice(''); setNewStock(''); setNewDescription(''); loadMenus();
   };
 
   const saveStock = async (id: number) => {
@@ -327,6 +330,10 @@ export default function AdminPage() {
                 onKeyDown={e => e.key === 'Enter' && addMenu()}
                 placeholder="수량 (빈칸=무제한)" type="number" min="0"
                 className="w-36 border border-line rounded-xl px-4 py-3 text-base" />
+              <input value={newDescription} onChange={e => setNewDescription(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addMenu()}
+                placeholder="메뉴 설명 (선택, 주문 화면에 보여요)" maxLength={60}
+                className="order-last basis-full border border-line rounded-xl px-4 py-3 text-base" />
               <button onClick={addMenu}
                 className="bg-cafe text-white px-6 py-3 rounded-xl text-base font-bold hover:bg-cafe-dark">
                 추가
@@ -383,6 +390,20 @@ export default function AdminPage() {
                         <button onClick={() => openOptions(item)} className="text-sub hover:text-cafe-dark text-lg px-1.5" title="옵션 편집">⚙</button>
                         <button onClick={() => deleteMenu(item.id)} className="text-sub hover:text-danger text-xl font-bold px-1">×</button>
                       </div>
+                      {/* 설명 행 */}
+                      {editingField?.id === item.id && editingField.field === 'description' ? (
+                        <input autoFocus value={editingField.val} maxLength={60}
+                          onChange={e => setEditingField(f => f && { ...f, val: e.target.value })}
+                          onKeyDown={e => { if (e.key === 'Enter') saveField(); if (e.key === 'Escape') setEditingField(null); }}
+                          onBlur={saveField}
+                          placeholder="예: 직접 담근 매실로 만들어요"
+                          className="mt-1 w-full border border-cafe rounded-lg px-2 py-1.5 text-sm" />
+                      ) : (
+                        <button onClick={() => setEditingField({ id: item.id, field: 'description', val: item.description })}
+                          className={`mt-1 block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-soft ${item.description ? 'text-ink' : 'text-sub'}`}>
+                          {item.description || '+ 설명 넣기'}
+                        </button>
+                      )}
                       {/* 재고 행 */}
                       <div className="flex items-center gap-2 mt-1">
                         {editingStockId === item.id ? (

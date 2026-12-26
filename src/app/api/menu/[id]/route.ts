@@ -24,8 +24,12 @@ export async function PATCH(
   const body = await req.json();
   if ('move' in body) {
     await moveMenuItem(Number(id), body.move);
-  } else if ('name' in body || 'price' in body) {
-    await updateMenuItem(Number(id), { name: body.name, price: body.price !== undefined ? Number(body.price) : undefined });
+  } else if ('name' in body || 'price' in body || 'description' in body) {
+    await updateMenuItem(Number(id), {
+      name: body.name,
+      price: body.price !== undefined ? Number(body.price) : undefined,
+      description: body.description !== undefined ? String(body.description).trim() : undefined,
+    });
   } else {
     const { stock } = body;
     const stockVal = (stock === null || stock === '' || stock === undefined) ? null : Number(stock);
