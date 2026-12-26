@@ -1,6 +1,7 @@
 'use client';
 import { useOrders, postOrderAction } from '@/lib/useOrders';
 import type { Order } from '@/lib/store';
+import { isWinter } from '@/lib/look';
 import { usePickupUndo } from './PickupUndo';
 
 type Kind = 'cafe' | 'food';
@@ -11,11 +12,11 @@ const BUSY_COUNT = 8;
 
 const THEME = {
   cafe: {
-    name: '카페', header: 'bg-cafe', number: 'text-cafe', tint: 'bg-cafe-soft border-cafe/25',
+    name: '카페', header: 'bg-head-cafe', number: 'text-cafe', tint: 'bg-cafe-soft border-cafe/25',
     fill: 'bg-cafe border-cafe', button: 'bg-cafe text-white active:bg-cafe-dark',
   },
   food: {
-    name: '음식', header: 'bg-food', number: 'text-food', tint: 'bg-food-soft border-food/25',
+    name: '음식', header: 'bg-head-food', number: 'text-food', tint: 'bg-food-soft border-food/25',
     fill: 'bg-food border-food', button: 'bg-food text-white active:bg-food-dark',
   },
 };
@@ -59,7 +60,7 @@ function OrderCard({ kind, mode, order, slot, onPickup }: CardProps) {
   const isReady = (kind === 'cafe' ? order.cafeStatus : order.foodStatus) === 'ready';
   // 수령대에서는 지금 건네야 할 주문이 가장 눈에 띄어야 한다
   const onFill = mode === 'pickup' && isReady;
-  const box = onFill ? `${theme.fill} text-white` : isReady ? theme.tint : mode === 'pickup' ? 'bg-transparent border-line' : 'bg-white border-line';
+  const box = onFill ? `${theme.fill} text-white` : isReady ? theme.tint : mode === 'pickup' ? 'bg-transparent border-line' : 'bg-white border-white';
   const number = onFill ? 'text-white' : isReady ? theme.number : mode === 'pickup' ? 'text-sub' : 'text-ink';
 
   const undo = mode === 'prep' && isReady && (
@@ -120,10 +121,10 @@ export default function StationBoard({ kind, mode }: { kind: Kind; mode: Mode })
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-ground">
-      <header className={`flex shrink-0 items-center gap-4 px-6 py-3.5 text-white ${theme.header}`}>
+      <header className={`flex shrink-0 items-center gap-4 px-6 py-3.5 text-head-ink ${theme.header}`}>
         <h1 className="text-2xl font-bold tracking-tight">{theme.name} {MODE_NAME[mode]}</h1>
-        <span className={`rounded-full px-4 py-1 text-xl font-bold tabular-nums ${count >= BUSY_COUNT ? 'bg-white text-danger' : 'bg-white/20'}`}>{count}건</span>
-        {overflow.length > 0 && <span className="ml-auto rounded-full bg-white px-4 py-1.5 text-base font-bold text-danger">대기 {overflow.length}건</span>}
+        <span className={`rounded-full px-4 py-1 text-xl font-bold tabular-nums ${count >= BUSY_COUNT ? 'bg-danger-soft text-danger' : isWinter ? 'bg-white/20' : `${kind === 'cafe' ? 'bg-cafe-soft' : 'bg-food-soft'} ${theme.number}`}`}>{count}건</span>
+        {overflow.length > 0 && <span className="ml-auto rounded-full bg-danger-soft px-4 py-1.5 text-base font-bold text-danger">대기 {overflow.length}건</span>}
       </header>
 
       <div className="flex-1 overflow-y-auto p-4">

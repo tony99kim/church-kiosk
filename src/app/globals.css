@@ -5,26 +5,63 @@
 @theme {
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
 
-  --color-ground: #f5f4f2;
-  --color-soft: #eceae6;
-  --color-line: #dfdbd6;
-  --color-ink: #211d1a;
-  --color-sub: #6b645e;
+  /* 준비대·관리자 바탕 / 주문 화면 바탕 / 메뉴 카드와 그림 바탕 */
+  --color-ground: #f2f4f6;
+  --color-stage: #ffffff;
+  --color-card: #f2f4f6;
+  --color-tile-cafe: #f2f4f6;
+  --color-tile-food: #f2f4f6;
+  --color-soft: #eceff2;
+  --color-line: #e3e7eb;
+  --color-ink: #191f28;
+  --color-sub: #5a6472;
 
-  /* 주문·저장처럼 앞으로 나아가는 버튼 */
-  --color-accent: #cf4319;
-  --color-accent-dark: #ab3410;
-  --color-accent-soft: #fdeee8;
+  --color-accent: #1f6bed;
+  --color-accent-dark: #1553c0;
+  --color-accent-soft: #e9f1fe;
 
-  --color-cafe: #75462a;
-  --color-cafe-dark: #57321c;
-  --color-cafe-soft: #f4eae2;
-  --color-food: #1f6a4c;
-  --color-food-dark: #144d36;
-  --color-food-soft: #e2f0e8;
+  --color-cafe: #1f6bed;
+  --color-cafe-dark: #1553c0;
+  --color-cafe-soft: #e9f1fe;
+  --color-food: #0a8060;
+  --color-food-dark: #066249;
+  --color-food-soft: #e3f5ef;
 
-  --color-danger: #b3202c;
-  --color-danger-soft: #fbeaeb;
+  --color-danger: #d02c3c;
+  --color-danger-soft: #fdecee;
+
+  --color-head-cafe: #ffffff;
+  --color-head-food: #ffffff;
+  --color-head-ink: #191f28;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.75rem;
+}
+
+[data-look="winter"] {
+  --color-ground: #e6eef5;
+  --color-stage: #e6eef5;
+  --color-card: #ffffff;
+  --color-tile-cafe: #d5e4f0;
+  --color-tile-food: #d9e8e2;
+  --color-soft: #e6ecf2;
+  --color-line: #cddae5;
+  --color-ink: #14243a;
+  --color-sub: #52647a;
+
+  --color-accent: #b5273a;
+  --color-accent-dark: #8f1a2b;
+  --color-accent-soft: #fbecee;
+
+  --color-cafe: #1f4470;
+  --color-cafe-dark: #153253;
+  --color-cafe-soft: #dbe7f2;
+  --color-food: #1d5c4a;
+  --color-food-dark: #124536;
+  --color-food-soft: #dcebe5;
+
+  --color-head-cafe: #1f4470;
+  --color-head-food: #1d5c4a;
+  --color-head-ink: #ffffff;
 }
 
 * {

@@ -2,7 +2,9 @@
 import { useState, useEffect, useRef } from 'react';
 import type { MenuItem } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
+import { isWinter } from '@/lib/look';
 import MenuArt from '../MenuArt';
+import WinterScene from '../WinterScene';
 
 const DONE_SCREEN_MS = 10_000;
 
@@ -70,10 +72,10 @@ function MenuCard({ item, totalQty, onOpen }: MenuCardProps) {
   const [, title, detail] = item.name.match(/^(.+?)\s*\((.+)\)$/) ?? [null, item.name, ''];
   return (
     <button type="button" onClick={soldOut ? undefined : onOpen} disabled={soldOut}
-      className={`relative flex flex-col overflow-hidden rounded-2xl border-3 bg-white text-left transition-transform ${
-        soldOut ? 'cursor-not-allowed border-white' : inCart ? 'border-accent active:scale-[.97]' : 'border-white active:scale-[.97]'
+      className={`relative flex flex-col overflow-hidden rounded-2xl border-3 bg-card text-left transition-transform ${
+        soldOut ? 'cursor-not-allowed border-card' : inCart ? 'border-accent active:scale-[.97]' : 'border-card active:scale-[.97]'
       }`}>
-      <span className={`flex w-full justify-center rounded-t-xl py-3 ${item.type === 'cafe' ? 'bg-cafe-soft' : 'bg-food-soft'} ${soldOut ? 'opacity-35 grayscale' : ''}`}>
+      <span className={`flex w-full justify-center rounded-t-xl py-3 ${item.type === 'cafe' ? 'bg-tile-cafe' : 'bg-tile-food'} ${soldOut ? 'opacity-35 grayscale' : ''}`}>
         <MenuArt name={item.name} type={item.type} className="h-24" />
       </span>
       {soldOut && (
@@ -100,7 +102,7 @@ function MenuCard({ item, totalQty, onOpen }: MenuCardProps) {
 function MenuSection({ title, items, itemQty, onOpen }: { title: string; items: MenuItem[]; itemQty: (id: number) => number; onOpen: (item: MenuItem) => void }) {
   return (
     <section>
-      <h2 className="mb-3 text-2xl font-bold tracking-tight">{title}</h2>
+      <h2 className="mb-3 text-xl font-bold tracking-tight">{title}</h2>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-3">
         {items.map(item => <MenuCard key={item.id} item={item} totalQty={itemQty(item.id)} onOpen={() => onOpen(item)} />)}
         {items.length === 0 && <p className="col-span-full py-8 text-center text-sub">메뉴 없음</p>}
@@ -265,12 +267,13 @@ export default function KioskPage() {
   // ── 주문 완료 화면 ──
   if (orderNum !== null) {
     return (
-      <div className="flex h-dvh cursor-pointer flex-col items-center justify-center bg-accent p-6 text-center text-white select-none" onClick={resetAll}>
+      <div className={`relative isolate flex h-dvh cursor-pointer flex-col items-center justify-center p-6 text-center select-none ${isWinter ? 'bg-[#152c4d] pb-[30vh] text-white' : 'bg-white'}`} onClick={resetAll}>
+        {isWinter && <WinterScene className="absolute inset-x-0 bottom-0 -z-10 h-[32vh] w-full" />}
         <p className="text-3xl font-bold tracking-tight">주문이 완료되었습니다</p>
-        <p className="mt-6 text-[min(48vw,42vh)] leading-none font-extrabold tracking-tighter tabular-nums">{orderNum}<span className="text-[.25em] font-bold tracking-normal">번</span></p>
+        <p className={`mt-6 ${isWinter ? 'text-[min(48vw,25vh)]' : 'text-[min(48vw,42vh)]'} leading-none font-extrabold tracking-tighter tabular-nums ${isWinter ? '' : 'text-accent'}`}>{orderNum}<span className="text-[.25em] font-bold tracking-normal">번</span></p>
         <p className="mt-6 text-xl">현황판에 이 번호가 나오면 받아가세요</p>
         {totalPaid > 0 && (
-          <p className="mt-6 flex items-baseline gap-4 rounded-2xl bg-white px-8 py-4 text-ink">
+          <p className={`mt-6 flex items-baseline gap-4 rounded-2xl px-8 py-4 text-ink ${isWinter ? 'bg-white' : 'bg-ground'}`}>
             <span className="text-lg text-sub">결제 금액</span>
             <span className="text-3xl font-bold tabular-nums">{won(totalPaid)}</span>
           </p>
@@ -355,11 +358,15 @@ export default function KioskPage() {
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-ground lg:flex-row">
-      <main className="min-h-0 flex-1 space-y-7 overflow-y-auto p-5">
-        <h1 className="sr-only">주문하기</h1>
+    <div className="flex h-dvh flex-col overflow-hidden bg-stage lg:flex-row">
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        {isWinter
+          ? <div className="relative h-36"><WinterScene className="h-full w-full" /><h1 className="absolute top-5 left-5 text-3xl font-bold tracking-tight text-white">주문하기</h1></div>
+          : <h1 className="px-5 pt-6 text-3xl font-bold tracking-tight">무엇을 드릴까요?</h1>}
+        <div className="space-y-6 p-5">
         <MenuSection title="음료" items={cafeMenu} itemQty={itemQty} onOpen={openModal} />
         <MenuSection title="음식" items={foodMenu} itemQty={itemQty} onOpen={openModal} />
+        </div>
       </main>
 
       {/* 장바구니: 가로 화면에서는 오른쪽, 세로 화면에서는 아래 */}
@@ -424,11 +431,11 @@ export default function KioskPage() {
             <p className="text-sub text-center text-base mb-8">결제 방법을 선택해주세요</p>
             <div className="flex flex-col gap-4">
               <button onClick={() => handleOrder('cash')}
-                className="w-full py-5 rounded-2xl bg-ink text-white text-2xl font-bold active:bg-black">
+                className="w-full py-5 rounded-2xl bg-soft text-ink text-2xl font-bold active:bg-line">
                 현금결제
               </button>
               <button onClick={() => handleOrder('transfer')}
-                className="w-full py-5 rounded-2xl bg-ink text-white text-2xl font-bold active:bg-black">
+                className="w-full py-5 rounded-2xl bg-soft text-ink text-2xl font-bold active:bg-line">
                 계좌이체
               </button>
             </div>
