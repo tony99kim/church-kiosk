@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import type { Order } from './store';
 
 const MINUTE = 60_000;
@@ -18,6 +18,26 @@ function pollDelay(idleMs: number, now = Date.now()): number {
   return isSunday ? 10_000 : HOUR - (now % HOUR) + 1_000;
 }
 
+// ── 연결 상태 (ConnectionBanner가 표시) ──
+
+/** null이면 정상, 아니면 마지막으로 연결된 시각 (한 번도 연결되지 않았으면 0) */
+let lostSince: number | null = null;
+const connectionListeners = new Set<() => void>();
+
+function setLostSince(value: number | null) {
+  if (lostSince === value) return;
+  lostSince = value;
+  connectionListeners.forEach(notify => notify());
+}
+
+export function useLostSince(): number | null {
+  return useSyncExternalStore(
+    notify => { connectionListeners.add(notify); return () => connectionListeners.delete(notify); },
+    () => lostSince,
+    () => null,
+  );
+}
+
 const REFRESH_EVENT = 'kiosk:refresh-orders';
 
 /** 주문 목록을 바꾼 직후 이 화면을 바로 갱신한다. */
@@ -26,12 +46,12 @@ export function refreshOrders() {
 }
 
 /** 준비완료·수령 버튼 처리. 실패하면 알리고, 성공하면 화면을 바로 갱신한다. */
-export async function postOrderAction(orderId: number, action: string) {
+export async function postOrderAction(order: Order, action: string) {
   try {
-    const res = await fetch(`/api/orders/${orderId}/${action}`, { method: 'POST' });
+    const res = await fetch(`/api/orders/${order.id}/${action}`, { method: 'POST' });
     if (!res.ok) throw new Error(String(res.status));
   } catch {
-    alert(`${orderId}번 주문 처리에 실패했습니다. 인터넷 연결을 확인하고 다시 눌러주세요.`);
+    alert(`${order.number}번 주문 처리에 실패했습니다. 인터넷 연결을 확인하고 다시 눌러주세요.`);
   }
   refreshOrders();
 }
@@ -45,13 +65,16 @@ export function useOrders({ includeFinishedToday = false } = {}): Order[] {
     let current: AbortController | undefined;
     let last = '';
     let lastActivity = Date.now();
+    let lastSuccess = 0;
+    let failures = 0;
     let stopped = false;
 
     const poll = async () => {
       clearTimeout(timer);
       current?.abort(); // 먼저 보낸 요청이 늦게 도착해 새 상태를 덮어쓰지 않도록
       const mine = (current = new AbortController());
-      const timeout = setTimeout(() => mine.abort(), 10_000);
+      const timeout = setTimeout(() => mine.abort(), 6_000);
+      let ok = false;
       try {
         const res = await fetch(url, { signal: mine.signal, cache: 'no-store' });
         if (res.ok) {
@@ -62,14 +85,24 @@ export function useOrders({ includeFinishedToday = false } = {}): Order[] {
             lastActivity = Date.now();
             setOrders(next);
           }
+          ok = true;
         }
       } catch {
         // 연결이 끊기면 다음 차례에 다시 시도
       } finally {
         clearTimeout(timeout);
       }
-      if (stopped || mine !== current || document.hidden) return;
-      timer = setTimeout(poll, pollDelay(Date.now() - lastActivity));
+      if (stopped || mine !== current) return;
+      if (ok) {
+        lastSuccess = Date.now();
+        failures = 0;
+        setLostSince(null);
+      } else if (++failures >= 2) {
+        setLostSince(lastSuccess); // 한 번 실패는 흔하므로 두 번 이어질 때만 알린다
+      }
+      if (document.hidden) return;
+      const delay = ok ? pollDelay(Date.now() - lastActivity) : failures < 30 ? 2_000 : 30_000;
+      timer = setTimeout(poll, delay);
     };
 
     const wake = () => {
@@ -87,6 +120,8 @@ export function useOrders({ includeFinishedToday = false } = {}): Order[] {
     window.addEventListener(REFRESH_EVENT, wake);
     window.addEventListener('pointerdown', touch);
     document.addEventListener('visibilitychange', wake);
+    window.addEventListener('offline', wake);
+    window.addEventListener('online', wake);
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -94,6 +129,9 @@ export function useOrders({ includeFinishedToday = false } = {}): Order[] {
       window.removeEventListener(REFRESH_EVENT, wake);
       window.removeEventListener('pointerdown', touch);
       document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('offline', wake);
+      window.removeEventListener('online', wake);
+      setLostSince(null);
     };
   }, [includeFinishedToday]);
 

@@ -42,15 +42,22 @@ const SEED_SET_OPTIONS: [group: string, maxQty: number, options: string[]][] = [
   ['컵라면 선택', 1, ['짜장컵라면', '육개장컵라면']],
 ];
 
+// 처음 배포한 뒤에 추가된 열. 이미 만들어진 테이블에도 넣는다.
+// day_number: 화면에 보이는 주문 번호(매일 1번부터), request_id: 같은 주문이 다시 전송돼도 한 번만 저장하기 위한 번호
+async function addNewColumns(tx: postgres.TransactionSql): Promise<void> {
+  await tx`ALTER TABLE kiosk.orders ADD COLUMN IF NOT EXISTS day_number INTEGER, ADD COLUMN IF NOT EXISTS request_id TEXT`;
+  await tx`CREATE UNIQUE INDEX IF NOT EXISTS orders_request_id ON kiosk.orders (request_id)`;
+}
+
 // 테이블이 없으면 만들고 기본 메뉴를 넣는다.
 async function ensureSchema(sql: postgres.Sql): Promise<void> {
-  const [{ ready }] = await sql<{ ready: boolean }[]>`SELECT to_regclass('kiosk.orders') IS NOT NULL AS ready`;
+  const [{ ready }] = await sql<{ ready: boolean }[]>`SELECT to_regclass('kiosk.orders_request_id') IS NOT NULL AS ready`;
   if (ready) return;
 
   await sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(${WRITE_LOCK}::bigint)`;
     const [again] = await tx<{ ready: boolean }[]>`SELECT to_regclass('kiosk.orders') IS NOT NULL AS ready`;
-    if (again.ready) return;
+    if (again.ready) return addNewColumns(tx);
 
     await tx`CREATE SCHEMA IF NOT EXISTS kiosk`;
     await tx`
@@ -98,6 +105,7 @@ async function ensureSchema(sql: postgres.Sql): Promise<void> {
         cafe_pickup_slot INTEGER,
         food_pickup_slot INTEGER
       )`;
+    await addNewColumns(tx);
 
     let setMenuId = 0;
     for (const [name, type, price, sortOrder] of SEED_MENU) {

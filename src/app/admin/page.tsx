@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useOrders, refreshOrders } from '@/lib/useOrders';
 import type { MenuItem, Order } from '@/lib/store';
 
-interface Stats { totalOrders: number; totalRevenue: number; cafeItems: Record<string, number>; foodItems: Record<string, number>; optionItems: Record<string, number>; itemRevenue: Record<string, number>; }
+interface Stats { totalOrders: number; totalRevenue: number; paymentRevenue: { cash: number; transfer: number }; cafeItems: Record<string, number>; foodItems: Record<string, number>; optionItems: Record<string, number>; itemRevenue: Record<string, number>; }
 interface UnpricedItem { name: string; currentPrice: number | null; orderCount: number; }
 
 type EditGroup = { id?: number; name: string; required: boolean; maxQty: number; options: { id?: number; name: string; price: number; linkedMenuItemId?: number | null }[] };
@@ -84,6 +84,7 @@ export default function AdminPage() {
 
   type EditOrderState = {
     orderId: number;
+    orderNumber: number;
     cafeItems: Record<string, number>;
     foodItems: Record<string, number>;
     itemOptions: Record<string, Record<string, Record<string, number>>>;
@@ -107,7 +108,7 @@ export default function AdminPage() {
       }
       fullOpts[itemName] = fullGroup;
     }
-    setEditOrderState({ orderId: order.id, cafeItems: { ...order.cafeItems }, foodItems: { ...order.foodItems }, itemOptions: fullOpts });
+    setEditOrderState({ orderId: order.id, orderNumber: order.number, cafeItems: { ...order.cafeItems }, foodItems: { ...order.foodItems }, itemOptions: fullOpts });
   };
 
   const saveOrderEdit = async () => {
@@ -213,9 +214,9 @@ export default function AdminPage() {
     loadMenus();
   };
 
-  const cancelOrder = async (id: number) => {
-    if (!confirm(`${id}번 주문을 취소하시겠습니까?`)) return;
-    await adminFetch(`/api/admin/orders/${id}`, { method: 'DELETE' });
+  const cancelOrder = async (order: Order) => {
+    if (!confirm(`${order.number}번 주문을 취소하시겠습니까?`)) return;
+    await adminFetch(`/api/admin/orders/${order.id}`, { method: 'DELETE' });
     refreshOrders();
   };
 
@@ -428,13 +429,13 @@ export default function AdminPage() {
                 return (
                   <div key={order.id} className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-2xl font-black text-slate-700">#{order.id}</span>
+                      <span className="text-2xl font-black text-slate-700">#{order.number}</span>
                       <div className="flex gap-2">
                         <button onClick={() => openOrderEdit(order)}
                           className="text-xs bg-blue-50 text-blue-500 border border-blue-200 px-3 py-1.5 rounded-lg font-bold hover:bg-blue-100">
                           수정
                         </button>
-                        <button onClick={() => cancelOrder(order.id)}
+                        <button onClick={() => cancelOrder(order)}
                           className="text-xs bg-red-50 text-red-500 border border-red-200 px-3 py-1.5 rounded-lg font-bold hover:bg-red-100">
                           주문 취소
                         </button>
@@ -484,8 +485,8 @@ export default function AdminPage() {
                     return (
                       <div key={order.id} className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 opacity-70">
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-xl font-black text-slate-500">#{order.id} <span className="text-xs font-normal text-slate-400">수령완료</span></span>
-                          <button onClick={() => cancelOrder(order.id)}
+                          <span className="text-xl font-black text-slate-500">#{order.number} <span className="text-xs font-normal text-slate-400">수령완료</span></span>
+                          <button onClick={() => cancelOrder(order)}
                             className="text-xs bg-red-50 text-red-500 border border-red-200 px-3 py-1.5 rounded-lg font-bold hover:bg-red-100">
                             통계 제외
                           </button>
@@ -588,6 +589,10 @@ export default function AdminPage() {
                   <p className="text-slate-500 text-base">총 매출</p>
                   <p className="text-4xl font-black text-green-600 my-2">{(stats.totalRevenue ?? 0).toLocaleString('ko-KR')}</p>
                   <p className="text-slate-500">원</p>
+                  <div className="flex justify-center gap-4 mt-3 pt-3 border-t border-slate-100 text-sm text-slate-500">
+                    <span>💵 현금 <b className="text-slate-700">{stats.paymentRevenue.cash.toLocaleString('ko-KR')}원</b></span>
+                    <span>📱 계좌이체 <b className="text-slate-700">{stats.paymentRevenue.transfer.toLocaleString('ko-KR')}원</b></span>
+                  </div>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 mb-4">
@@ -697,7 +702,7 @@ export default function AdminPage() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
-              <h2 className="text-lg font-bold">주문 #{editOrderState.orderId} 수정</h2>
+              <h2 className="text-lg font-bold">주문 #{editOrderState.orderNumber} 수정</h2>
               <button onClick={() => setEditOrderState(null)} className="text-slate-400 hover:text-slate-600 text-2xl">×</button>
             </div>
 

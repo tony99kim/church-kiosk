@@ -28,7 +28,8 @@ export interface MenuItem {
 }
 
 export interface Order {
-  id: number;
+  id: number;               // 내부 번호 (겹치지 않음)
+  number: number;           // 화면에 보이는 주문 번호 (매일 1번부터)
   cafeItems: Record<string, number>;
   foodItems: Record<string, number>;
   cafeStatus: Status;
@@ -47,10 +48,11 @@ type Qtys = Record<string, number>;
 type ItemOptions = Record<string, Record<string, Record<string, number>>>;
 
 const KST_OFFSET = 9 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
 const SLOT_COUNT = 10;
 
 type DbRow = {
-  id: number; cafe_items: string; food_items: string; item_options: string; item_prices: string;
+  id: number; day_number: number; cafe_items: string; food_items: string; item_options: string; item_prices: string;
   cafe_status: Status; food_status: Status; payment_method: 'cash' | 'transfer'; cancelled: boolean;
   created_at: number;
   cafe_slot: number | null; food_slot: number | null; cafe_pickup_slot: number | null; food_pickup_slot: number | null;
@@ -67,8 +69,9 @@ function baseName(name: string): string {
   return name.replace(/ \(\d+\)$/, '');
 }
 
-function kstDate(ms: number): string {
-  return new Date(ms + KST_OFFSET).toISOString().slice(0, 10);
+/** 오늘(한국 시간) 0시 */
+function todayStart(): number {
+  return Math.floor((Date.now() + KST_OFFSET) / DAY) * DAY - KST_OFFSET;
 }
 
 const kstDateSql = (db: Sql) =>
@@ -76,7 +79,7 @@ const kstDateSql = (db: Sql) =>
 
 // created_at은 BIGINT라 그대로 읽으면 문자열이 되므로 숫자로 바꿔 읽는다
 const orderColumns = (db: Sql) => db`
-  id, cafe_items, food_items, item_options, item_prices, cafe_status, food_status, payment_method, cancelled,
+  id, COALESCE(day_number, id) AS day_number, cafe_items, food_items, item_options, item_prices, cafe_status, food_status, payment_method, cancelled,
   created_at::float8 AS created_at, cafe_slot, food_slot, cafe_pickup_slot, food_pickup_slot`;
 
 async function selectOrders(
@@ -99,6 +102,7 @@ async function currentPrices(db: Sql): Promise<Map<string, number>> {
 function toOrder(r: DbRow): Order {
   return {
     id: r.id,
+    number: r.day_number,
     cafeItems: parseJson(r.cafe_items),
     foodItems: parseJson(r.food_items),
     cafeStatus: r.cafe_status,
@@ -124,11 +128,11 @@ const SLOT_RULES = [
 
 const isActive = (s: Status) => s === 'preparing' || s === 'ready';
 
-/** 끝난 주문의 자리를 비우고, 빈 자리에 오래 기다린 주문부터 배정한다. */
+/** 오늘 주문 중 끝난 주문의 자리를 비우고, 빈 자리에 오래 기다린 주문부터 배정한다. */
 async function reassignSlots(tx: Sql): Promise<void> {
   const rows = await tx<DbRow[]>`
     SELECT ${orderColumns(tx)} FROM kiosk.orders
-    WHERE NOT cancelled AND (
+    WHERE NOT cancelled AND created_at >= ${todayStart()}::bigint AND (
       cafe_status IN ('preparing', 'ready') OR food_status IN ('preparing', 'ready')
       OR cafe_slot IS NOT NULL OR food_slot IS NOT NULL
       OR cafe_pickup_slot IS NOT NULL OR food_pickup_slot IS NOT NULL)
@@ -213,26 +217,40 @@ async function restoreStock(tx: Sql, rows: DbRow[]): Promise<void> {
 
 // ── 주문 ─────────────────────────────────────────────────────
 
-/** 진행 중인 주문. includeFinishedToday면 오늘 수령 완료된 주문도 포함한다. */
+/**
+ * 오늘 진행 중인 주문. includeFinishedToday면 수령 완료된 주문도 포함한다.
+ * 번호가 매일 1번부터라, 지난 날 끝내지 않은 주문은 번호가 겹치지 않도록 제외한다 (통계에는 남음).
+ */
 export async function getOrders(includeFinishedToday = false): Promise<Order[]> {
   const db = await getDb();
-  const today = kstDate(Date.now());
   const rows = await db<DbRow[]>`
     SELECT ${orderColumns(db)} FROM kiosk.orders
-    WHERE NOT cancelled AND (
-      cafe_status IN ('preparing', 'ready') OR food_status IN ('preparing', 'ready')
-      ${includeFinishedToday ? db`OR ${kstDateSql(db)} = ${today}` : db``})
+    WHERE NOT cancelled AND created_at >= ${todayStart()}::bigint
+      ${includeFinishedToday ? db`` : db`AND (cafe_status IN ('preparing', 'ready') OR food_status IN ('preparing', 'ready'))`}
     ORDER BY id`;
   return rows.map(toOrder);
 }
 
+export class SoldOutError extends Error {
+  constructor(readonly menu: string, readonly remaining: number) { super(`sold_out:${menu}`); }
+}
+
+/** requestId가 같은 주문이 이미 있으면 새로 만들지 않고 그 주문을 돌려준다. */
 export async function createOrder(
   cafeItems: Qtys,
   foodItems: Qtys,
   itemOptions: ItemOptions = {},
-  paymentMethod: 'cash' | 'transfer' = 'cash'
+  paymentMethod: 'cash' | 'transfer' = 'cash',
+  requestId: string | null = null
 ): Promise<Order> {
   return withWriteLock(async tx => {
+    if (requestId) {
+      // 응답을 못 받고 다시 보낸 주문. 결제 방식은 다시 고른 쪽을 따른다.
+      const [saved] = await tx<DbRow[]>`
+        UPDATE kiosk.orders SET payment_method = ${paymentMethod} WHERE request_id = ${requestId}
+        RETURNING ${orderColumns(tx)}`;
+      if (saved) return toOrder(saved);
+    }
     const usage = stockUsage(cafeItems, foodItems, itemOptions, await linkedMenus(tx));
     const menus = await tx<{ name: string; price: number; stock: number | null }[]>`
       SELECT name, price, stock FROM kiosk.menu_items ORDER BY id DESC`;
@@ -240,7 +258,7 @@ export async function createOrder(
 
     for (const [name, qty] of Object.entries(usage)) {
       const stock = byName.get(name)?.stock ?? null;
-      if (stock !== null && stock < qty) throw new Error(`sold_out:${name}`);
+      if (stock !== null && stock < qty) throw new SoldOutError(name, stock);
     }
     await adjustStock(tx, Object.fromEntries(Object.entries(usage).map(([n, q]) => [n, -q])));
 
@@ -250,10 +268,11 @@ export async function createOrder(
     const hasFood = Object.keys(foodItems).length > 0;
     const [{ id }] = await tx<{ id: number }[]>`
       INSERT INTO kiosk.orders
-        (id, cafe_items, food_items, item_options, item_prices, cafe_status, food_status, payment_method, created_at)
+        (id, cafe_items, food_items, item_options, item_prices, cafe_status, food_status, payment_method, created_at, request_id, day_number)
       SELECT COALESCE(MAX(id), 0) + 1,
         ${JSON.stringify(cafeItems)}, ${JSON.stringify(foodItems)}, ${JSON.stringify(itemOptions)}, ${JSON.stringify(prices)},
-        ${hasCafe ? 'preparing' : 'none'}, ${hasFood ? 'preparing' : 'none'}, ${paymentMethod}, ${Date.now()}::bigint
+        ${hasCafe ? 'preparing' : 'none'}, ${hasFood ? 'preparing' : 'none'}, ${paymentMethod}, ${Date.now()}::bigint, ${requestId},
+        COALESCE(MAX(COALESCE(day_number, id)) FILTER (WHERE created_at >= ${todayStart()}::bigint), 0) + 1
       FROM kiosk.orders
       RETURNING id`;
     await reassignSlots(tx);
@@ -472,9 +491,11 @@ export async function getStats(date?: string) {
   const foodItems: Record<string, number> = {};
   const optionItems: Record<string, number> = {};
   const itemRevenue: Record<string, number> = {};
+  const paymentRevenue = { cash: 0, transfer: 0 };
   let totalRevenue = 0;
 
   for (const row of rows) {
+    const revenueBefore = totalRevenue;
     let rowPrices: Record<string, number> = {};
     try { rowPrices = JSON.parse(row.item_prices || '{}'); } catch {}
     const price = (k: string) => k in rowPrices ? rowPrices[k] : (fallbackPriceMap.get(k) ?? 0);
@@ -487,6 +508,7 @@ export async function getStats(date?: string) {
       for (const [n, q] of Object.entries(JSON.parse(row.food_items) as Record<string, number>))
         if (q > 0) { const k = baseName(n); foodItems[k] = (foodItems[k] ?? 0) + q; const rev = price(k) * q; totalRevenue += rev; itemRevenue[k] = (itemRevenue[k] ?? 0) + rev; }
     } catch {}
+    paymentRevenue[row.payment_method] += totalRevenue - revenueBefore;
     let perRowCafe: Record<string, number> = {};
     let perRowFood: Record<string, number> = {};
     try { perRowCafe = JSON.parse(row.cafe_items); } catch {}
@@ -507,7 +529,7 @@ export async function getStats(date?: string) {
       }
     } catch {}
   }
-  return { totalOrders: rows.length, cafeItems, foodItems, optionItems, totalRevenue, itemRevenue };
+  return { totalOrders: rows.length, cafeItems, foodItems, optionItems, totalRevenue, paymentRevenue, itemRevenue };
 }
 
 export async function getItemSummary(date?: string): Promise<{ name: string; qty: number; subtotal: number; isOption: boolean }[]> {
@@ -563,7 +585,7 @@ export async function getOrdersForExport(date?: string) {
     const dateStr = `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 
     const payment = r.payment_method === 'transfer' ? '계좌이체' : '현금';
-    if (r.cancelled) return { id: r.id, date: dateStr, items: '취소', options: '', total: 0, payment };
+    if (r.cancelled) return { number: r.day_number, date: dateStr, items: '취소', options: '', total: 0, payment };
 
     let cafeItems: Record<string, number> = {};
     let foodItems: Record<string, number> = {};
@@ -597,6 +619,6 @@ export async function getOrdersForExport(date?: string) {
       }).filter(Boolean).join(', '))
       .join('; ');
 
-    return { id: r.id, date: dateStr, items: itemsList, options: optionsStr, total, payment };
+    return { number: r.day_number, date: dateStr, items: itemsList, options: optionsStr, total, payment };
   });
 }

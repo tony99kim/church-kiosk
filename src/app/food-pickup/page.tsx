@@ -16,7 +16,7 @@ function formatOptions(opts: unknown): string | null {
 }
 
 function SlotCard({ slot, order }: { slot: number; order?: Order }) {
-  const pickup = () => order && postOrderAction(order.id, 'food-pickup');
+  const pickup = () => order && postOrderAction(order, 'food-pickup');
   const isReady = order?.foodStatus === 'ready';
 
   const items = order
@@ -34,13 +34,13 @@ function SlotCard({ slot, order }: { slot: number; order?: Order }) {
     }`}>
       <div className={`flex items-center justify-between px-3 pt-2.5 ${order ? 'text-green-600' : 'text-gray-300'}`}>
         <span className="text-sm font-bold">수령대 {slot}</span>
-        {order && <span className="text-sm text-gray-400 font-bold">#{order.id}</span>}
+        {order && <span className="text-sm text-gray-400 font-bold">#{order.number}</span>}
       </div>
 
       {order ? (
         <>
           <div className="flex-1 flex flex-col items-center justify-center px-2">
-            <span className={`text-6xl font-black leading-none ${isReady ? 'text-green-600' : 'text-green-300'}`}>{order.id}</span>
+            <span className={`text-6xl font-black leading-none ${isReady ? 'text-green-600' : 'text-green-300'}`}>{order.number}</span>
             <span className="text-sm text-gray-600 text-center mt-1.5 leading-tight line-clamp-2 font-medium">{items}</span>
             {Object.entries(order.itemOptions ?? {}).map(([, opts]) => formatOptions(opts)).filter(Boolean).map((s, i) => (
               <span key={i} className="text-sm font-bold bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full text-center mt-1 leading-snug">{s}</span>
@@ -65,7 +65,7 @@ function SlotCard({ slot, order }: { slot: number; order?: Order }) {
 
 function OverflowCard({ order }: { order: Order }) {
   const isReady = order.foodStatus === 'ready';
-  const onPickup = () => postOrderAction(order.id, 'food-pickup');
+  const onPickup = () => postOrderAction(order, 'food-pickup');
 
   const items = Object.entries(order.foodItems).filter(([, n]) => n > 0)
     .map(([name, n]) => n > 1 ? `${name} ×${n}` : name).join(' / ');
@@ -75,7 +75,7 @@ function OverflowCard({ order }: { order: Order }) {
     <div className={`rounded-2xl border-2 p-4 flex items-center gap-4 ${
       isReady ? 'bg-white border-green-500' : 'bg-green-50 border-green-300'
     }`}>
-      <span className={`text-4xl font-black shrink-0 ${isReady ? 'text-green-600' : 'text-green-300'}`}>{order.id}</span>
+      <span className={`text-4xl font-black shrink-0 ${isReady ? 'text-green-600' : 'text-green-300'}`}>{order.number}</span>
       <div className="flex-1 min-w-0">
         <p className="text-base font-semibold text-slate-700 truncate">{items}</p>
         {optLines.map((s, i) => <p key={i} className="text-sm font-bold bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full truncate mt-0.5">{s}</p>)}

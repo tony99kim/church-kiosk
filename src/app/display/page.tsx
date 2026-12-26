@@ -3,14 +3,14 @@ import { useState, useEffect } from 'react';
 import { useOrders } from '@/lib/useOrders';
 import type { Order } from '@/lib/store';
 
-function NumberChip({ id, pulse }: { id: number; pulse?: boolean }) {
+function NumberChip({ number, pulse }: { number: number; pulse?: boolean }) {
   return (
     <div className={`w-32 h-32 rounded-3xl flex items-center justify-center text-5xl font-black select-none shadow-lg ${
       pulse
         ? 'bg-green-400 text-white shadow-green-500/40'
         : 'bg-amber-400 text-amber-900 shadow-amber-500/20'
     }`}>
-      {id}
+      {number}
     </div>
   );
 }
@@ -53,7 +53,7 @@ function Column({
         {visible.length === 0 ? (
           <div className="w-full flex items-center justify-center text-gray-600 text-2xl py-12">—</div>
         ) : (
-          visible.map(o => <NumberChip key={o.id} id={o.id} pulse={isReady} />)
+          visible.map(o => <NumberChip key={o.id} number={o.number} pulse={isReady} />)
         )}
       </div>
       {totalPages > 1 && (

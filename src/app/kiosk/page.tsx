@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from 'react';
 import type { MenuItem } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
 
+const DONE_SCREEN_MS = 10_000;
+
 function won(n: number) { return n.toLocaleString('ko-KR') + '원'; }
 
 // groupId(string) → { optionName: qty }
@@ -31,6 +33,32 @@ function mergeWithDefaults(existing: GroupSel, item: MenuItem): GroupSel {
     if (!(String(g.id) in merged)) merged[String(g.id)] = {};
   }
   return merged;
+}
+
+/**
+ * 주문을 보내고, 응답을 못 받으면 같은 요청 번호로 다시 보낸다.
+ * 서버가 번호를 보고 걸러내므로 여러 번 보내도 주문은 한 번만 저장된다.
+ */
+async function sendOrder(body: string): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch('/api/orders', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(8_000),
+    }).catch(() => null);
+    if (res && res.status < 500) return res;
+    if (attempt === 3) throw new Error('no response');
+    await new Promise(r => setTimeout(r, attempt * 1_000));
+  }
+}
+
+/** 이 메뉴를 직접 담았거나, 재고가 연동된 옵션으로 고른 항목인지 */
+function usesMenu(entry: CartItem, menuName: string, menus: MenuItem[]): boolean {
+  if (menus.find(m => m.id === entry.itemId)?.name === menuName) return true;
+  const target = menus.find(m => m.name === menuName);
+  if (!target) return false;
+  // 서버는 옵션 이름으로 연동 재고를 찾으므로 같은 기준을 쓴다
+  const linked = new Set(menus.flatMap(m => m.optionGroups).flatMap(g => g.options)
+    .filter(o => o.linkedMenuItemId === target.id).map(o => o.name));
+  return Object.values(entry.options).some(sel => Object.entries(sel).some(([name, q]) => q > 0 && linked.has(name)));
 }
 
 type MenuCardProps = { item: MenuItem; totalQty: number; onOpen: () => void };
@@ -78,6 +106,10 @@ export default function KioskPage() {
   const [loading, setLoading]   = useState(false);
   const [paymentModal, setPaymentModal] = useState(false);
   const cartKeyRef = useRef(0);
+  const requestIdRef = useRef<string | null>(null);
+
+  // 장바구니가 그대로면 다시 눌러도 같은 주문으로 본다
+  useEffect(() => { requestIdRef.current = null; }, [cart]);
   const orders = useOrders();
 
   useEffect(() => {
@@ -179,33 +211,41 @@ export default function KioskPage() {
         if (Object.keys(namedOpts).length > 0) itemOptions[name] = namedOpts;
       }
 
-      const res = await fetch('/api/orders', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cafeItems, foodItems, itemOptions, paymentMethod }),
-      });
+      const requestId = (requestIdRef.current ??= crypto.randomUUID());
+      const res = await sendOrder(JSON.stringify({ cafeItems, foodItems, itemOptions, paymentMethod, requestId }));
       if (res.status === 409) {
         const data = await res.json();
         const freshMenus = await fetch('/api/menu').then(r => r.json()).catch(() => null);
         if (freshMenus) setMenus(freshMenus);
-        setCart(p => p.filter(e => {
-          const item = menus.find(m => m.id === e.itemId);
-          return item?.name !== data.name;
-        }));
-        alert(`"${data.name}"이(가) 방금 품절되었습니다. 장바구니에서 제거했습니다.`);
+        if (data.remaining > 0) {
+          alert(`"${data.name}"이(가) ${data.remaining}개만 남았습니다. 수량을 줄여 다시 주문해주세요.`);
+          return;
+        }
+        const removed = cart.filter(e => usesMenu(e, data.name, menus));
+        const names = [...new Set(removed.map(e => menus.find(m => m.id === e.itemId)?.name))].join(', ');
+        setCart(p => p.filter(e => !removed.some(r => r.key === e.key)));
+        alert(`"${data.name}"이(가) 방금 품절되었습니다.${names ? ` 장바구니에서 뺀 메뉴: ${names}` : ''}`);
         return;
       }
       if (!res.ok) throw new Error(`서버 오류: ${res.status}`);
       const data = await res.json();
       setTotalPaid(totalAmount);
-      setOrderNum(data.id);
-    } catch (e) {
-      alert(`주문 실패: ${String(e)}`);
+      setOrderNum(data.number);
+    } catch {
+      alert('주문이 접수됐는지 확인하지 못했습니다. 인터넷 연결을 확인한 뒤 장바구니를 그대로 두고 다시 주문해주세요. 이미 접수됐다면 같은 주문 번호가 나옵니다.');
     } finally {
       setLoading(false);
     }
   };
 
   const resetAll = () => { setOrderNum(null); setCart([]); setTotalPaid(0); };
+
+  // 다음 손님을 위해 완료 화면을 자동으로 닫는다
+  useEffect(() => {
+    if (orderNum === null) return;
+    const timer = setTimeout(resetAll, DONE_SCREEN_MS);
+    return () => clearTimeout(timer);
+  }, [orderNum]);
 
   // ── 주문 완료 화면 ──
   if (orderNum !== null) {
@@ -222,7 +262,7 @@ export default function KioskPage() {
             <p className="text-white text-4xl font-black">{won(totalPaid)}</p>
           </div>
         )}
-        <p className="text-blue-300 text-lg mt-8">화면을 터치하면 처음으로 돌아갑니다</p>
+        <p className="text-blue-300 text-lg mt-8">화면을 터치하거나 {DONE_SCREEN_MS / 1000}초가 지나면 처음으로 돌아갑니다</p>
       </div>
     );
   }
@@ -369,6 +409,13 @@ export default function KioskPage() {
           </button>
         </div>
       </div>
+
+      {/* 접수 중에는 장바구니를 바꾸지 못하게 막는다 */}
+      {loading && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <p className="bg-white rounded-3xl px-10 py-8 text-2xl font-black text-slate-800 shadow-2xl">주문을 접수하고 있습니다...</p>
+        </div>
+      )}
 
       {/* 결제 방식 선택 모달 */}
       {paymentModal && (
