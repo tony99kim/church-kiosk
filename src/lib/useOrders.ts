@@ -4,12 +4,18 @@ import type { Order } from './store';
 
 const MINUTE = 60_000;
 
+const HOUR = 60 * MINUTE;
+const KST_OFFSET = 9 * HOUR;
+
 // 주문이 오가는 동안은 2초마다, 한동안 변화가 없으면 천천히 확인한다.
-// (켜 둔 채 잊은 화면이 Vercel 무료 사용량을 소진하지 않도록)
-function pollDelay(idleMs: number): number {
+// 켜 둔 채 잊은 화면이 Vercel과 Neon의 무료 사용량을 소진하지 않도록,
+// 일요일(한국 시간)이 아닌 날 3시간 넘게 조용하면 매시 정각에만 확인한다.
+// 정각에 맞추는 이유는 모든 화면이 함께 확인해야 그 사이 데이터베이스가 쉴 수 있어서다.
+function pollDelay(idleMs: number, now = Date.now()): number {
   if (idleMs < 30 * MINUTE) return 2_000;
-  if (idleMs < 180 * MINUTE) return 5_000;
-  return 30_000;
+  if (idleMs < 3 * HOUR) return 5_000;
+  const isSunday = new Date(now + KST_OFFSET).getUTCDay() === 0;
+  return isSunday ? 10_000 : HOUR - (now % HOUR) + 1_000;
 }
 
 const REFRESH_EVENT = 'kiosk:refresh-orders';

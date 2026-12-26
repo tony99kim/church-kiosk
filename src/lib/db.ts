@@ -13,16 +13,16 @@ declare global {
 }
 
 function connect(): postgres.Sql {
-  // POSTGRES_URL은 Vercel의 Supabase 연동이 자동으로 넣어주는 값
+  // POSTGRES_URL은 Vercel의 Neon 연동이 자동으로 넣어주는 값
   const raw = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!raw) throw new Error('DATABASE_URL(또는 POSTGRES_URL) 환경 변수가 없습니다');
-  // 쿼리 파라미터는 서버 설정으로 전달되어 연결이 거부될 수 있으므로 제거 (예: ?supa=...)
+  // 쿼리 파라미터는 서버 설정으로 전달되어 연결이 거부될 수 있으므로 제거 (예: ?channel_binding=...)
   const url = new URL(raw);
   url.search = '';
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   return postgres(url.toString(), {
     ssl: local ? false : 'require',
-    prepare: false, // Supabase 트랜잭션 풀러(6543)용
+    prepare: false, // 트랜잭션 단위 커넥션 풀러용
     max: 3,
     idle_timeout: 20,
     connect_timeout: 10,
@@ -43,7 +43,6 @@ const SEED_SET_OPTIONS: [group: string, maxQty: number, options: string[]][] = [
 ];
 
 // 테이블이 없으면 만들고 기본 메뉴를 넣는다.
-// kiosk 스키마를 따로 써서 Supabase의 공개 API(public 스키마)로 노출되지 않게 한다.
 async function ensureSchema(sql: postgres.Sql): Promise<void> {
   const [{ ready }] = await sql<{ ready: boolean }[]>`SELECT to_regclass('kiosk.orders') IS NOT NULL AS ready`;
   if (ready) return;
@@ -99,8 +98,6 @@ async function ensureSchema(sql: postgres.Sql): Promise<void> {
         cafe_pickup_slot INTEGER,
         food_pickup_slot INTEGER
       )`;
-    for (const t of ['menu_items', 'option_groups', 'option_items', 'orders'])
-      await tx`ALTER TABLE ${tx('kiosk.' + t)} ENABLE ROW LEVEL SECURITY`;
 
     let setMenuId = 0;
     for (const [name, type, price, sortOrder] of SEED_MENU) {
