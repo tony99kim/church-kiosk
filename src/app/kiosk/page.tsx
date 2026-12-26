@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { MenuItem } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
+import MenuArt from '../MenuArt';
 
 const DONE_SCREEN_MS = 10_000;
 
@@ -65,32 +66,46 @@ type MenuCardProps = { item: MenuItem; totalQty: number; onOpen: () => void };
 function MenuCard({ item, totalQty, onOpen }: MenuCardProps) {
   const soldOut = item.stock === 0;
   const inCart = totalQty > 0;
+  // "세트메뉴(주먹밥2+컵라면1)"처럼 괄호로 끝나는 설명은 작은 글씨로 나눠 보여준다
+  const [, title, detail] = item.name.match(/^(.+?)\s*\((.+)\)$/) ?? [null, item.name, ''];
   return (
     <button type="button" onClick={soldOut ? undefined : onOpen} disabled={soldOut}
-      className={`relative text-left rounded-2xl p-6 border-2 transition-all ${
-        soldOut
-          ? 'border-slate-200 bg-slate-100 opacity-60 cursor-not-allowed'
-          : inCart
-            ? 'border-blue-400 bg-blue-50 shadow-md active:scale-95'
-            : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm active:scale-95'
+      className={`relative flex flex-col overflow-hidden rounded-2xl border-3 bg-white text-left transition-transform ${
+        soldOut ? 'cursor-not-allowed border-white' : inCart ? 'border-accent active:scale-[.97]' : 'border-white active:scale-[.97]'
       }`}>
+      <span className={`flex w-full justify-center rounded-t-xl py-3 ${item.type === 'cafe' ? 'bg-cafe-soft' : 'bg-food-soft'} ${soldOut ? 'opacity-35 grayscale' : ''}`}>
+        <MenuArt name={item.name} type={item.type} className="h-24" />
+      </span>
       {soldOut && (
-        <span className="absolute top-2 right-2 text-xs bg-red-500 text-white px-2 py-0.5 rounded-full font-bold">품절</span>
+        <span className="absolute top-3 right-3 rounded-full bg-ink px-3 py-1 text-sm font-bold text-white">품절</span>
       )}
       {inCart && !soldOut && (
-        <span className="absolute top-2 right-2 w-6 h-6 bg-blue-600 text-white text-xs font-black rounded-full flex items-center justify-center">
+        <span className="absolute top-3 right-3 flex h-9 min-w-9 items-center justify-center rounded-full bg-accent px-2 text-lg font-bold text-white tabular-nums">
           {totalQty}
         </span>
       )}
-      <p className={`text-2xl font-bold leading-snug pr-8 ${soldOut ? 'text-slate-400 line-through' : inCart ? 'text-blue-700' : 'text-slate-800'}`}>{item.name}</p>
-      {item.optionGroups.length > 0 && !soldOut && (
-        <p className="text-sm text-blue-400 mt-1">옵션 선택</p>
-      )}
-      <p className={`text-xl font-bold mt-2 ${soldOut ? 'text-slate-300' : inCart ? 'text-blue-600' : 'text-slate-500'}`}>{won(item.price)}</p>
-      {item.stock !== null && item.stock > 0 && (
-        <p className="text-sm text-orange-500 font-bold mt-1">잔여 {item.stock}개</p>
-      )}
+      <span className="flex w-full flex-1 flex-col px-3 pt-3 pb-3">
+        <span className={`text-lg leading-snug font-bold tracking-tight ${soldOut ? 'text-sub line-through' : ''}`}>{title}</span>
+        {detail && <span className="text-sm leading-snug text-sub">{detail}</span>}
+        {item.optionGroups.length > 0 && !soldOut && <span className="mt-0.5 text-sm text-sub">옵션 선택</span>}
+        <span className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 pt-1.5">
+          <span className={`text-lg font-semibold tabular-nums ${soldOut ? 'text-sub' : ''}`}>{won(item.price)}</span>
+          {item.stock !== null && item.stock > 0 && <span className="text-sm font-bold text-accent">잔여 {item.stock}개</span>}
+        </span>
+      </span>
     </button>
+  );
+}
+
+function MenuSection({ title, items, itemQty, onOpen }: { title: string; items: MenuItem[]; itemQty: (id: number) => number; onOpen: (item: MenuItem) => void }) {
+  return (
+    <section>
+      <h2 className="mb-3 text-2xl font-bold tracking-tight">{title}</h2>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-3">
+        {items.map(item => <MenuCard key={item.id} item={item} totalQty={itemQty(item.id)} onOpen={() => onOpen(item)} />)}
+        {items.length === 0 && <p className="col-span-full py-8 text-center text-sub">메뉴 없음</p>}
+      </div>
+    </section>
   );
 }
 
@@ -250,19 +265,17 @@ export default function KioskPage() {
   // ── 주문 완료 화면 ──
   if (orderNum !== null) {
     return (
-      <div className="h-screen bg-blue-600 flex flex-col items-center justify-center cursor-pointer select-none" onClick={resetAll}>
-        <p className="text-white text-2xl mb-6 font-medium">주문이 완료되었습니다</p>
-        <div className="bg-white rounded-3xl w-60 h-60 flex items-center justify-center shadow-2xl">
-          <span className="text-9xl font-black text-blue-600">{orderNum}</span>
-        </div>
-        <p className="text-white text-3xl mt-6 font-bold">번 입니다</p>
+      <div className="flex h-dvh cursor-pointer flex-col items-center justify-center bg-accent p-6 text-center text-white select-none" onClick={resetAll}>
+        <p className="text-3xl font-bold tracking-tight">주문이 완료되었습니다</p>
+        <p className="mt-6 text-[min(48vw,42vh)] leading-none font-extrabold tracking-tighter tabular-nums">{orderNum}<span className="text-[.25em] font-bold tracking-normal">번</span></p>
+        <p className="mt-6 text-xl">현황판에 이 번호가 나오면 받아가세요</p>
         {totalPaid > 0 && (
-          <div className="mt-5 bg-blue-700 rounded-2xl px-8 py-4 text-center">
-            <p className="text-blue-200 text-base">결제 금액</p>
-            <p className="text-white text-4xl font-black">{won(totalPaid)}</p>
-          </div>
+          <p className="mt-6 flex items-baseline gap-4 rounded-2xl bg-white px-8 py-4 text-ink">
+            <span className="text-lg text-sub">결제 금액</span>
+            <span className="text-3xl font-bold tabular-nums">{won(totalPaid)}</span>
+          </p>
         )}
-        <p className="text-blue-300 text-lg mt-8">화면을 터치하거나 {DONE_SCREEN_MS / 1000}초가 지나면 처음으로 돌아갑니다</p>
+        <p className="mt-8 text-lg">화면을 터치하거나 {DONE_SCREEN_MS / 1000}초가 지나면 처음으로 돌아갑니다</p>
       </div>
     );
   }
@@ -284,13 +297,13 @@ export default function KioskPage() {
               <button key={opt.id} type="button"
                 onClick={(e) => { e.preventDefault(); if (!linkedSoldOut) setTempOpts(p => ({ ...p, [gk]: { [opt.name]: 1 } })); }}
                 disabled={linkedSoldOut}
-                className={`py-3 px-4 rounded-xl text-sm font-medium border-2 text-left transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                  linkedSoldOut ? 'border-slate-200 bg-slate-50' :
-                  selected === opt.name ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                className={`py-3 px-4 rounded-xl text-base font-semibold border-2 text-left transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                  linkedSoldOut ? 'border-line bg-soft' :
+                  selected === opt.name ? 'border-accent bg-accent-soft' : 'border-line'
                 }`}>
                 <span className="block">{opt.name}</span>
                 {linkedItem?.stock !== null && linkedItem?.stock !== undefined && (
-                  <span className={`text-xs font-bold mt-0.5 block ${linkedItem.stock === 0 ? 'text-red-500' : 'text-orange-500'}`}>
+                  <span className={`text-xs font-bold mt-0.5 block ${linkedItem.stock === 0 ? 'text-danger' : 'text-accent'}`}>
                     {linkedItem.stock === 0 ? '품절' : `잔여 ${linkedItem.stock}개`}
                   </span>
                 )}
@@ -303,9 +316,9 @@ export default function KioskPage() {
 
     return (
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-slate-400 px-1 mb-1">
+        <div className="flex items-center justify-between text-sm text-sub px-1 mb-1">
           <span>총 {group.maxQty}개 선택</span>
-          <span className={totalSel === group.maxQty ? 'text-blue-600 font-bold' : 'text-amber-500 font-bold'}>
+          <span className={totalSel === group.maxQty ? 'text-food font-bold' : 'text-accent font-bold'}>
             {totalSel}/{group.maxQty}개 선택됨
           </span>
         </div>
@@ -314,11 +327,11 @@ export default function KioskPage() {
           const linkedItem = opt.linkedMenuItemId ? menus.find(m => m.id === opt.linkedMenuItemId) : null;
           const linkedSoldOut = linkedItem?.stock === 0;
           return (
-            <div key={opt.id} className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 ${linkedSoldOut ? 'border-slate-200 bg-slate-50 opacity-60' : optQty > 0 ? 'border-blue-400 bg-blue-50' : 'border-slate-200'}`}>
+            <div key={opt.id} className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 ${linkedSoldOut ? 'border-line bg-soft opacity-60' : optQty > 0 ? 'border-accent bg-accent-soft' : 'border-line'}`}>
               <div className="flex-1 min-w-0">
-                <span className={`text-sm font-medium ${optQty > 0 ? 'text-blue-700' : 'text-slate-600'}`}>{opt.name}</span>
+                <span className={`text-base font-semibold`}>{opt.name}</span>
                 {linkedItem?.stock !== null && linkedItem?.stock !== undefined && (
-                  <span className={`block text-xs font-bold mt-0.5 ${linkedItem.stock === 0 ? 'text-red-500' : 'text-orange-500'}`}>
+                  <span className={`block text-xs font-bold mt-0.5 ${linkedItem.stock === 0 ? 'text-danger' : 'text-accent'}`}>
                     {linkedItem.stock === 0 ? '품절' : `잔여 ${linkedItem.stock}개`}
                   </span>
                 )}
@@ -327,12 +340,12 @@ export default function KioskPage() {
                 <button type="button"
                   onClick={(e) => { e.preventDefault(); setTempOpts(p => { const g = { ...p[gk] }; g[opt.name] = Math.max(0, (g[opt.name] ?? 0) - 1); return { ...p, [gk]: g }; }); }}
                   disabled={optQty === 0}
-                  className="w-8 h-8 rounded-full bg-slate-200 text-xl font-bold flex items-center justify-center disabled:opacity-30">−</button>
-                <span className="text-lg font-black w-5 text-center">{optQty}</span>
+                  className="w-11 h-11 rounded-full bg-soft text-xl font-bold flex items-center justify-center disabled:opacity-30" aria-label="줄이기">−</button>
+                <span className="text-lg font-bold w-5 text-center">{optQty}</span>
                 <button type="button"
                   onClick={(e) => { e.preventDefault(); setTempOpts(p => { const g = { ...p[gk] }; const total = Object.values(g).reduce((s, q) => s + q, 0); if (total >= group.maxQty) return p; g[opt.name] = (g[opt.name] ?? 0) + 1; return { ...p, [gk]: g }; }); }}
                   disabled={totalSel >= group.maxQty || linkedSoldOut}
-                  className="w-8 h-8 rounded-full bg-blue-600 text-white text-xl font-bold flex items-center justify-center disabled:opacity-30 active:bg-blue-700">+</button>
+                  className="w-11 h-11 rounded-full bg-accent text-white text-xl font-bold flex items-center justify-center disabled:opacity-30 active:bg-accent-dark" aria-label="늘리기">+</button>
               </div>
             </div>
           );
@@ -342,40 +355,22 @@ export default function KioskPage() {
   };
 
   return (
-    <div className="h-dvh flex flex-col overflow-hidden bg-slate-50">
-      <header className="bg-white border-b border-slate-200 px-6 py-3 shrink-0 flex items-center justify-between">
-        <h1 className="text-2xl font-black text-blue-600">주문하기</h1>
-        {totalQty > 0 && (
-          <span className="text-sm text-slate-500">{totalQty}개 · <span className="font-bold text-blue-600">{won(totalAmount)}</span></span>
-        )}
-      </header>
+    <div className="flex h-dvh flex-col overflow-hidden bg-ground lg:flex-row">
+      <main className="min-h-0 flex-1 space-y-7 overflow-y-auto p-5">
+        <h1 className="sr-only">주문하기</h1>
+        <MenuSection title="음료" items={cafeMenu} itemQty={itemQty} onOpen={openModal} />
+        <MenuSection title="음식" items={foodMenu} itemQty={itemQty} onOpen={openModal} />
+      </main>
 
-      <div className="flex flex-1 min-h-0">
-        <div className="flex-1 flex flex-col border-r border-slate-200">
-          <div className="bg-amber-500 text-white text-center py-2 text-base font-bold shrink-0">☕ 음료</div>
-          <div className="flex-1 overflow-y-auto p-3">
-            <div className="grid grid-cols-2 gap-2">
-              {cafeMenu.map(item => <MenuCard key={item.id} item={item} totalQty={itemQty(item.id)} onOpen={() => openModal(item)} />)}
-              {cafeMenu.length === 0 && <p className="col-span-2 text-center text-slate-400 py-8">메뉴 없음</p>}
-            </div>
-          </div>
+      {/* 장바구니: 가로 화면에서는 오른쪽, 세로 화면에서는 아래 */}
+      <aside className="flex shrink-0 flex-col border-t border-line bg-white lg:w-72 lg:border-t-0 lg:border-l xl:w-96">
+        <div className={`items-baseline justify-between px-5 pt-4 lg:flex lg:pt-5 ${cart.length > 0 ? 'flex' : 'hidden'}`}>
+          <h2 className="text-xl font-bold tracking-tight lg:text-2xl">장바구니</h2>
+          {totalQty > 0 && <span className="text-base text-sub">{totalQty}개</span>}
         </div>
-        <div className="flex-1 flex flex-col">
-          <div className="bg-green-600 text-white text-center py-2 text-base font-bold shrink-0">🍱 음식</div>
-          <div className="flex-1 overflow-y-auto p-3">
-            <div className="grid grid-cols-2 gap-2">
-              {foodMenu.map(item => <MenuCard key={item.id} item={item} totalQty={itemQty(item.id)} onOpen={() => openModal(item)} />)}
-              {foodMenu.length === 0 && <p className="col-span-2 text-center text-slate-400 py-8">메뉴 없음</p>}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 하단 주문 바 */}
-      <div className="shrink-0 bg-white border-t border-slate-200">
-        {/* 카트 목록 */}
+        {cart.length === 0 && <p className="hidden flex-1 px-5 pt-3 text-base text-sub lg:block">고른 메뉴가 여기에 담깁니다.</p>}
         {cart.length > 0 && (
-          <div className="max-h-32 overflow-y-scroll overscroll-y-contain px-4 pt-3 space-y-1" style={{ touchAction: 'pan-y' }}>
+          <ul className="max-h-[30dvh] divide-y divide-line overflow-y-auto overscroll-y-contain px-5 lg:max-h-none lg:flex-1" style={{ touchAction: 'pan-y' }}>
             {cart.map(entry => {
               const item = menus.find(m => m.id === entry.itemId);
               if (!item) return null;
@@ -385,35 +380,38 @@ export default function KioskPage() {
               }).filter(Boolean);
               const hasOpts = item.optionGroups.length > 0;
               return (
-                <div key={entry.key} className="flex items-center gap-2 bg-slate-50 rounded-xl px-3 py-1.5">
-                  <span className="flex-1 text-sm text-slate-700 truncate">
-                    {item.name} ×{entry.qty}{optParts.length > 0 ? ` (${optParts.join(' / ')})` : ''}
-                  </span>
-                  <span className="text-sm font-bold text-blue-600 shrink-0">{won(item.price * entry.qty)}</span>
-                  {hasOpts && (
-                    <button type="button" onClick={() => openModal(item, entry.key)}
-                      className="text-slate-400 hover:text-blue-500 text-xs px-1.5 py-0.5 border border-slate-200 rounded shrink-0">수정</button>
-                  )}
-                  <button type="button" onClick={() => removeCartItem(entry.key)}
-                    className="text-slate-300 hover:text-red-400 text-xl font-bold shrink-0 leading-none">×</button>
-                </div>
+                <li key={entry.key} className="py-3">
+                  <div className="flex items-start gap-2">
+                    <p className="min-w-0 flex-1 text-base leading-snug font-semibold">{item.name} ×{entry.qty}</p>
+                    <button type="button" onClick={() => removeCartItem(entry.key)} aria-label={`${item.name} 빼기`}
+                      className="-my-2 -mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-2xl leading-none text-sub active:bg-soft">×</button>
+                  </div>
+                  {optParts.length > 0 && <p className="mt-0.5 text-sm text-sub">{optParts.join(' / ')}</p>}
+                  <div className="mt-1 flex items-center justify-between">
+                    <span className="text-base font-bold tabular-nums">{won(item.price * entry.qty)}</span>
+                    {hasOpts && (
+                      <button type="button" onClick={() => openModal(item, entry.key)}
+                        className="rounded-lg border border-line px-4 py-2 text-sm font-semibold active:bg-soft">수정</button>
+                    )}
+                  </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-        <div className="p-4">
+        <div className="p-4 lg:border-t lg:border-line lg:p-5">
           <button onClick={() => { if (totalQty > 0 && !loading) setPaymentModal(true); }}
             disabled={totalQty === 0 || loading}
-            className="w-full py-4 rounded-2xl text-xl font-bold text-white bg-blue-600 disabled:bg-slate-300 disabled:cursor-not-allowed active:bg-blue-700 transition-colors">
-            {loading ? '주문 중...' : totalQty === 0 ? '메뉴를 선택해주세요' : `주문하기 — ${won(totalAmount)}`}
+            className="flex w-full items-center justify-center gap-3 rounded-2xl bg-accent py-4 text-xl font-bold text-white transition-colors active:bg-accent-dark disabled:cursor-not-allowed disabled:bg-soft disabled:text-sub lg:py-5">
+            {loading ? '주문 중...' : totalQty === 0 ? '메뉴를 선택해주세요' : <><span>주문하기</span><span className="tabular-nums">{won(totalAmount)}</span></>}
           </button>
         </div>
-      </div>
+      </aside>
 
       {/* 접수 중에는 장바구니를 바꾸지 못하게 막는다 */}
       {loading && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <p className="bg-white rounded-3xl px-10 py-8 text-2xl font-black text-slate-800 shadow-2xl">주문을 접수하고 있습니다...</p>
+          <p className="bg-white rounded-3xl px-10 py-8 text-2xl font-bold shadow-2xl">주문을 접수하고 있습니다...</p>
         </div>
       )}
 
@@ -421,21 +419,21 @@ export default function KioskPage() {
       {paymentModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6">
           <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-8">
-            <h2 className="text-2xl font-black text-slate-800 text-center mb-2">결제 방식</h2>
-            <p className="text-3xl font-black text-blue-600 text-center mb-1">{won(totalAmount)}</p>
-            <p className="text-slate-400 text-center text-base mb-8">결제 방법을 선택해주세요</p>
+            <h2 className="text-2xl font-bold text-center mb-2">결제 방식</h2>
+            <p className="text-5xl font-extrabold tracking-tight tabular-nums text-center mb-2">{won(totalAmount)}</p>
+            <p className="text-sub text-center text-base mb-8">결제 방법을 선택해주세요</p>
             <div className="flex flex-col gap-4">
               <button onClick={() => handleOrder('cash')}
-                className="w-full py-5 rounded-2xl bg-blue-600 text-white text-2xl font-black active:bg-blue-700">
-                💵 현금결제
+                className="w-full py-5 rounded-2xl bg-ink text-white text-2xl font-bold active:bg-black">
+                현금결제
               </button>
               <button onClick={() => handleOrder('transfer')}
-                className="w-full py-5 rounded-2xl bg-green-600 text-white text-2xl font-black active:bg-green-700">
-                📱 계좌이체
+                className="w-full py-5 rounded-2xl bg-ink text-white text-2xl font-bold active:bg-black">
+                계좌이체
               </button>
             </div>
             <button onClick={() => setPaymentModal(false)}
-              className="w-full mt-4 py-3 text-slate-400 text-base font-medium">
+              className="w-full mt-4 py-3 text-sub text-lg font-semibold">
               취소
             </button>
           </div>
@@ -445,43 +443,43 @@ export default function KioskPage() {
       {/* 옵션 모달 */}
       {modal && (
         <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50">
-          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl flex flex-col max-h-[85vh]">
-            <div className="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between shrink-0">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-lg shadow-2xl flex flex-col max-h-[85vh]">
+            <div className="px-6 pt-5 pb-4 border-b border-line flex items-start justify-between shrink-0">
               <div>
-                <h3 className="text-xl font-bold text-slate-800">{modal.name}</h3>
-                <p className="text-base font-bold text-blue-600 mt-0.5">{won(modal.price)}</p>
+                <h3 className="text-2xl font-bold tracking-tight">{modal.name}</h3>
+                <p className="text-lg font-semibold mt-0.5">{won(modal.price)}</p>
               </div>
-              <button type="button" onClick={() => { setModal(null); setEditingKey(null); }} className="text-slate-400 hover:text-slate-600 text-2xl leading-none">×</button>
+              <button type="button" onClick={() => { setModal(null); setEditingKey(null); }} aria-label="닫기" className="-mr-3 -mt-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-3xl leading-none text-sub active:bg-soft">×</button>
             </div>
 
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
               {modal.optionGroups.map(group => (
                 <div key={group.id}>
                   <div className="flex items-center gap-2 mb-2">
-                    <p className="text-base font-bold text-slate-700">{group.name}</p>
+                    <p className="text-base font-bold">{group.name}</p>
                     {group.required
-                      ? <span className="text-xs bg-red-100 text-red-500 px-2 py-0.5 rounded-full">필수</span>
-                      : <span className="text-xs bg-slate-100 text-slate-400 px-2 py-0.5 rounded-full">선택</span>}
+                      ? <span className="text-sm font-semibold bg-accent-soft text-accent-dark px-2 py-0.5 rounded-full">필수</span>
+                      : <span className="text-sm bg-soft text-sub px-2 py-0.5 rounded-full">선택</span>}
                   </div>
                   {renderGroup(group)}
                 </div>
               ))}
-              {modal.optionGroups.length === 0 && <p className="text-slate-400 text-sm text-center py-2">옵션 없음</p>}
+              {modal.optionGroups.length === 0 && <p className="text-sub text-sm text-center py-2">옵션 없음</p>}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 shrink-0">
+            <div className="px-6 py-4 border-t border-line shrink-0">
               <div className="flex items-center justify-between mb-4">
-                <span className="text-base font-medium text-slate-600">수량</span>
+                <span className="text-base font-medium">수량</span>
                 <div className="flex items-center gap-4">
                   <button type="button" onClick={() => setTempQty(q => Math.max(0, q - 1))}
-                    className="w-10 h-10 rounded-full bg-slate-100 text-2xl font-bold flex items-center justify-center active:bg-slate-200">−</button>
-                  <span className="text-2xl font-black w-8 text-center">{tempQty}</span>
+                    className="w-12 h-12 rounded-full bg-soft text-2xl font-bold flex items-center justify-center active:bg-line" aria-label="줄이기">−</button>
+                  <span className="text-2xl font-bold w-8 text-center">{tempQty}</span>
                   <button type="button" onClick={() => setTempQty(q => q + 1)}
-                    className="w-10 h-10 rounded-full bg-blue-600 text-white text-2xl font-bold flex items-center justify-center active:bg-blue-700">+</button>
+                    className="w-12 h-12 rounded-full bg-accent text-white text-2xl font-bold flex items-center justify-center active:bg-accent-dark" aria-label="늘리기">+</button>
                 </div>
               </div>
               <button type="button" onClick={addToCart}
-                className="w-full py-4 rounded-2xl text-lg font-bold text-white bg-blue-600 active:bg-blue-700">
+                className="w-full py-4 rounded-2xl text-xl font-bold text-white bg-accent active:bg-accent-dark">
                 {tempQty === 0 ? '삭제' : editingKey ? `수정 완료 — ${won(modal.price * tempQty)}` : `담기 — ${won(modal.price * tempQty)}`}
               </button>
             </div>

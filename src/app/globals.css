@@ -1,5 +1,49 @@
 @import "tailwindcss";
+/* 화면에 나온 글자에 필요한 조각만 내려받고, 한 번 받으면 태블릿에 저장된다. */
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+
+@theme {
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+
+  --color-ground: #f5f4f2;
+  --color-soft: #eceae6;
+  --color-line: #dfdbd6;
+  --color-ink: #211d1a;
+  --color-sub: #6b645e;
+
+  /* 주문·저장처럼 앞으로 나아가는 버튼 */
+  --color-accent: #cf4319;
+  --color-accent-dark: #ab3410;
+  --color-accent-soft: #fdeee8;
+
+  --color-cafe: #75462a;
+  --color-cafe-dark: #57321c;
+  --color-cafe-soft: #f4eae2;
+  --color-food: #1f6a4c;
+  --color-food-dark: #144d36;
+  --color-food-soft: #e2f0e8;
+
+  --color-danger: #b3202c;
+  --color-danger-soft: #fbeaeb;
+}
 
 * {
   -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+input:focus-visible {
+  outline-width: 2px;
+  outline-offset: -1px;
 }

@@ -2,21 +2,11 @@
 import { useState, useEffect } from 'react';
 import { useOrders } from '@/lib/useOrders';
 import type { Order } from '@/lib/store';
-
-function NumberChip({ number, pulse }: { number: number; pulse?: boolean }) {
-  return (
-    <div className={`w-32 h-32 rounded-3xl flex items-center justify-center text-5xl font-black select-none shadow-lg ${
-      pulse
-        ? 'bg-green-400 text-white shadow-green-500/40'
-        : 'bg-amber-400 text-amber-900 shadow-amber-500/20'
-    }`}>
-      {number}
-    </div>
-  );
-}
+import MenuArt from '../MenuArt';
 
 const PAGE_SIZE = 12;
 const PAGE_INTERVAL = 10000;
+const READY_FIELD = { foodStatus: 'bg-food text-white', cafeStatus: 'bg-cafe text-white' };
 
 function Column({
   orders, statusKey, isReady,
@@ -41,25 +31,23 @@ function Column({
 
   const visible = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
+  const few = visible.length <= 6; // 적을 때는 멀리서도 보이게 더 크게
+
   return (
-    <div className="flex-1 flex flex-col min-w-0">
-      <div className={`py-4 text-center border-b border-gray-700 ${isReady ? 'bg-green-900/40' : 'bg-gray-800/60'}`}>
-        <p className={`text-2xl font-bold ${isReady ? 'text-green-300' : 'text-amber-300'}`}>
-          {isReady ? '✅ 가져가세요' : '⏳ 준비 중'}
-        </p>
-        <p className="text-gray-400 text-base mt-1">{filtered.length}건</p>
+    <div className={`flex min-w-0 flex-1 flex-col ${isReady ? READY_FIELD[statusKey] : 'bg-white text-ink'}`}>
+      <div className="flex items-baseline justify-between px-[1.6vw] pt-[1.4vw]">
+        <h3 className="text-[1.9vw] font-bold tracking-tight">{isReady ? '가져가세요' : '준비 중'}</h3>
+        <p className={`text-[1.3vw] font-medium ${isReady ? 'text-white/85' : 'text-sub'}`}>{filtered.length}건</p>
       </div>
-      <div className="flex-1 p-5 flex flex-wrap gap-4 content-start overflow-hidden">
-        {visible.length === 0 ? (
-          <div className="w-full flex items-center justify-center text-gray-600 text-2xl py-12">—</div>
-        ) : (
-          visible.map(o => <NumberChip key={o.id} number={o.number} pulse={isReady} />)
-        )}
+      <div className={`grid min-h-0 flex-1 place-items-center p-[1vw] font-extrabold tracking-tight tabular-nums ${
+        few ? 'grid-cols-2 grid-rows-3 text-[6.5vw] leading-none' : 'grid-cols-3 grid-rows-4 text-[4.4vw] leading-none'
+      }`}>
+        {visible.map(o => <span key={o.id}>{o.number}</span>)}
       </div>
       {totalPages > 1 && (
-        <div className="flex justify-center gap-2 py-3">
+        <div className="flex justify-center gap-2 pb-4">
           {Array.from({ length: totalPages }, (_, i) => (
-            <div key={i} className={`w-2 h-2 rounded-full ${i === page ? 'bg-white' : 'bg-gray-600'}`} />
+            <div key={i} className={`h-3 w-3 rounded-full bg-current ${i === page ? '' : 'opacity-30'}`} />
           ))}
         </div>
       )}
@@ -67,36 +55,28 @@ function Column({
   );
 }
 
+const SIDES = [
+  { title: '음식', statusKey: 'foodStatus', art: '멸치주먹밥', type: 'food', head: 'bg-food-soft text-food-dark' },
+  { title: '음료', statusKey: 'cafeStatus', art: '아이스커피', type: 'cafe', head: 'bg-cafe-soft text-cafe-dark' },
+] as const;
+
 export default function DisplayPage() {
   const orders = useOrders();
 
   return (
-    <div className="h-screen bg-gray-950 text-white flex overflow-hidden">
-      {/* 음식 */}
-      <div className="flex-1 flex flex-col min-w-0 border-r-4 border-gray-700">
-        <div className="bg-green-700 py-5 text-center shrink-0">
-          <h2 className="text-5xl font-black tracking-tight">🍱 음식</h2>
-        </div>
-        <div className="flex-1 flex min-h-0">
-          <Column orders={orders} statusKey="foodStatus" isReady={false} />
-          <div className="w-px bg-gray-700" />
-          <Column orders={orders} statusKey="foodStatus" isReady={true} />
-        </div>
-      </div>
-
-      <div className="w-2 bg-gray-700 shrink-0" />
-
-      {/* 카페 */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="bg-amber-600 py-5 text-center shrink-0">
-          <h2 className="text-5xl font-black tracking-tight">☕ 음료</h2>
-        </div>
-        <div className="flex-1 flex min-h-0">
-          <Column orders={orders} statusKey="cafeStatus" isReady={false} />
-          <div className="w-px bg-gray-700" />
-          <Column orders={orders} statusKey="cafeStatus" isReady={true} />
-        </div>
-      </div>
+    <div className="flex h-dvh gap-[0.6vw] overflow-hidden bg-ink">
+      {SIDES.map(side => (
+        <section key={side.title} className="flex min-w-0 flex-1 flex-col">
+          <div className={`flex shrink-0 items-center gap-[1vw] px-[1.6vw] py-[0.7vw] ${side.head}`}>
+            <MenuArt name={side.art} type={side.type} className="h-[5vw]" />
+            <h2 className="text-[3.4vw] leading-none font-extrabold tracking-tight">{side.title}</h2>
+          </div>
+          <div className="flex min-h-0 flex-1">
+            <Column orders={orders} statusKey={side.statusKey} isReady={false} />
+            <Column orders={orders} statusKey={side.statusKey} isReady={true} />
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

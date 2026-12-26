@@ -32,11 +32,11 @@ export function usePickupUndo(kind: 'cafe' | 'food') {
   };
 
   const undoBar = recent.length > 0 && (
-    <div className="shrink-0 bg-slate-800 text-white px-4 py-3 flex items-center gap-3 overflow-x-auto">
+    <div className="shrink-0 bg-ink text-white px-4 py-3 flex items-center gap-3 overflow-x-auto">
       {recent.map(({ order }) => (
-        <div key={order.id} className="flex items-center gap-3 bg-slate-700 rounded-xl pl-4 pr-2 py-2 shrink-0">
+        <div key={order.id} className="flex items-center gap-3 bg-white/15 rounded-xl pl-4 pr-2 py-2 shrink-0">
           <span className="text-base font-bold">{order.number}번 수령완료</span>
-          <button onClick={() => undo(order)} className="px-4 py-2 rounded-lg bg-white text-slate-800 text-base font-bold active:bg-slate-200">
+          <button onClick={() => undo(order)} className="px-4 py-2 rounded-lg bg-white text-ink text-base font-bold active:bg-soft">
             ↩ 되돌리기
           </button>
         </div>
