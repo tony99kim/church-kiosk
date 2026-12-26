@@ -13,9 +13,9 @@ export default function WinterScene({ className = '' }: { className?: string }) 
         <linearGradient id="winter-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#152c4d" /><stop offset="1" stopColor="#5580a8" /></linearGradient>
       </defs>
       <rect y="-900" width="1440" height="902" fill="#152c4d" />
-      <rect width="1440" height="300" fill="url(#winter-sky)" />
-      <path d="M0 210Q180 130 380 190T760 170T1130 180T1440 150V300H0z" fill="#7fa3c4" />
-      <path d="M0 236Q220 180 470 226T900 206T1440 214V300H0z" fill="#b6cde0" />
+      <rect width="1440" height="290" fill="url(#winter-sky)" />
+      <path d="M0 210Q180 130 380 190T760 170T1130 180T1440 150V290H0z" fill="#7fa3c4" />
+      <path d="M0 236Q220 180 470 226T900 206T1440 214V290H0z" fill="#b6cde0" />
       <g>
         <path d="M724 232v-52l42-30 42 30v52z" fill="#8c5a4a" />
         <path d="M766 150l42 30v52h-42z" fill="#744739" />
@@ -32,7 +32,7 @@ export default function WinterScene({ className = '' }: { className?: string }) 
           <path d="M0-74L18-44Q9-50 5-45T-6-47-18-44zM0-46l12 13q-6-2-10 2t-14-2zM0-24l14 13q-7-3-12 1t-16-1z" fill="#fff" />
         </g>
       ))}
-      <path d="M0 262Q260 218 560 246T1040 236T1440 256V300H0z" fill="#e6eef5" />
+      <path d="M0 262Q260 218 560 246T1040 236T1440 256V310H0z" fill="#e6eef5" />
       <g fill="#fff">{FLAKES.map((f, i) => <circle key={i} cx={f.x} cy={f.y} r={f.r} opacity={f.r > 3 ? .95 : .7} />)}</g>
     </svg>
   );
