@@ -1,5 +1,5 @@
 'use client';
-import { useOrders } from '@/lib/useOrders';
+import { useOrders, postOrderAction } from '@/lib/useOrders';
 import type { Order } from '@/lib/store';
 
 function formatOptions(opts: unknown): string | null {
@@ -16,7 +16,7 @@ function formatOptions(opts: unknown): string | null {
 }
 
 function SlotCard({ slot, order }: { slot: number; order?: Order }) {
-  const ready = () => order && fetch(`/api/orders/${order.id}/food-ready`, { method: 'POST' });
+  const ready = () => order && postOrderAction(order.id, 'food-ready');
   const isReady = order?.foodStatus === 'ready';
 
   const items = order
@@ -69,7 +69,7 @@ function SlotCard({ slot, order }: { slot: number; order?: Order }) {
 
 function OverflowCard({ order }: { order: Order }) {
   const isReady = order.foodStatus === 'ready';
-  const onReady = () => fetch(`/api/orders/${order.id}/food-ready`, { method: 'POST' });
+  const onReady = () => postOrderAction(order.id, 'food-ready');
 
   const items = Object.entries(order.foodItems).filter(([, n]) => n > 0)
     .map(([name, n]) => n > 1 ? `${name} ×${n}` : name).join(' / ');

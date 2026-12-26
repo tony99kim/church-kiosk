@@ -1,37 +1,67 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
-import { createOrder } from '@/lib/store';
+import { createOrder, getOrders } from '@/lib/store';
+
+export async function GET(req: NextRequest) {
+  return NextResponse.json(await getOrders(req.nextUrl.searchParams.get('finished') === 'today'));
+}
+
+const MAX_QTY = 99;
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** { 이름: 수량 }에서 0개는 빼고, 수량이 정상 범위가 아니면 null */
+function parseQtys(v: unknown): Record<string, number> | null {
+  if (v === undefined) return {};
+  if (!isObject(v)) return null;
+  const out: Record<string, number> = {};
+  for (const [name, qty] of Object.entries(v)) {
+    if (!Number.isInteger(qty) || (qty as number) < 0 || (qty as number) > MAX_QTY) return null;
+    if (qty !== 0) out[name] = qty as number;
+  }
+  return out;
+}
+
+function parseOptions(v: unknown): Record<string, Record<string, Record<string, number>>> | null {
+  if (v === undefined) return {};
+  if (!isObject(v)) return null;
+  const out: Record<string, Record<string, Record<string, number>>> = {};
+  for (const [item, groups] of Object.entries(v)) {
+    if (!isObject(groups)) return null;
+    out[item] = {};
+    for (const [group, qtys] of Object.entries(groups)) {
+      const parsed = parseQtys(qtys);
+      if (!parsed) return null;
+      out[item][group] = parsed;
+    }
+  }
+  return out;
+}
 
 export async function POST(req: NextRequest) {
-  let body: { cafeItems?: unknown; foodItems?: unknown; itemOptions?: unknown; paymentMethod?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'invalid json' }, { status: 400 });
+  const body = await req.json().catch(() => null);
+  if (!isObject(body)) return NextResponse.json({ error: 'invalid json' }, { status: 400 });
+
+  const cafeItems = parseQtys(body.cafeItems);
+  const foodItems = parseQtys(body.foodItems);
+  const itemOptions = parseOptions(body.itemOptions);
+  if (!cafeItems || !foodItems || !itemOptions) {
+    return NextResponse.json({ error: 'invalid order' }, { status: 400 });
   }
-
-  const cafeItems = (body.cafeItems && typeof body.cafeItems === 'object' && !Array.isArray(body.cafeItems))
-    ? body.cafeItems as Record<string, number> : {};
-  const foodItems = (body.foodItems && typeof body.foodItems === 'object' && !Array.isArray(body.foodItems))
-    ? body.foodItems as Record<string, number> : {};
-  const itemOptions = (body.itemOptions && typeof body.itemOptions === 'object' && !Array.isArray(body.itemOptions))
-    ? body.itemOptions as Record<string, Record<string, Record<string, number>>> : {};
-
   if (Object.keys(cafeItems).length === 0 && Object.keys(foodItems).length === 0) {
     return NextResponse.json({ error: 'empty order' }, { status: 400 });
   }
 
-  let order;
   try {
     const paymentMethod = body.paymentMethod === 'transfer' ? 'transfer' : 'cash';
-    order = createOrder(cafeItems, foodItems, itemOptions, paymentMethod);
+    return NextResponse.json(await createOrder(cafeItems, foodItems, itemOptions, paymentMethod));
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     if (msg.startsWith('sold_out:')) {
-      const name = msg.slice('sold_out:'.length);
-      return NextResponse.json({ error: 'sold_out', name }, { status: 409 });
+      return NextResponse.json({ error: 'sold_out', name: msg.slice('sold_out:'.length) }, { status: 409 });
     }
     throw e;
   }
-  return NextResponse.json(order);
 }

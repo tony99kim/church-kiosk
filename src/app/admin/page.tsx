@@ -1,12 +1,20 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { useOrders } from '@/lib/useOrders';
+import { useOrders, refreshOrders } from '@/lib/useOrders';
 import type { MenuItem, Order } from '@/lib/store';
 
 interface Stats { totalOrders: number; totalRevenue: number; cafeItems: Record<string, number>; foodItems: Record<string, number>; optionItems: Record<string, number>; itemRevenue: Record<string, number>; }
 interface UnpricedItem { name: string; currentPrice: number | null; orderCount: number; }
 
 type EditGroup = { id?: number; name: string; required: boolean; maxQty: number; options: { id?: number; name: string; price: number; linkedMenuItemId?: number | null }[] };
+
+// 로그인이 풀렸으면 로그인 화면으로 돌아가고, 서버 오류면 알린다
+async function adminFetch(url: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(url, init);
+  if (res.status === 401) { location.reload(); throw new Error('로그인이 필요합니다'); }
+  if (res.status >= 500) alert(`처리하지 못했습니다 (${res.status}). 잠시 후 다시 시도해주세요.`);
+  return res;
+}
 
 function formatOpts(opts: unknown): string {
   if (!opts || typeof opts !== 'object' || Array.isArray(opts)) return '';
@@ -47,7 +55,7 @@ export default function AdminPage() {
     const body = editingField.field === 'name'
       ? { name: editingField.val.trim() }
       : { price: Number(editingField.val) || 0 };
-    await fetch(`/api/menu/${editingField.id}`, {
+    await adminFetch(`/api/menu/${editingField.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
@@ -55,7 +63,7 @@ export default function AdminPage() {
     loadMenus();
   };
 
-  const allOrders = useOrders();
+  const allOrders = useOrders({ includeFinishedToday: true });
   const activeOrders = allOrders.filter(o =>
     o.cafeStatus === 'preparing' || o.cafeStatus === 'ready' ||
     o.foodStatus === 'preparing' || o.foodStatus === 'ready'
@@ -126,27 +134,28 @@ export default function AdminPage() {
       if (Object.keys(cleaned).length > 0) cleanOpts[itemName] = cleaned;
     }
     try {
-      const res = await fetch(`/api/admin/orders/${editOrderState.orderId}`, {
+      const res = await adminFetch(`/api/admin/orders/${editOrderState.orderId}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cafeItems: editOrderState.cafeItems, foodItems: editOrderState.foodItems, itemOptions: cleanOpts }),
       });
       if (!res.ok) { alert(`저장 실패 (${res.status})`); return; }
       setEditOrderState(null);
+      refreshOrders();
     } catch (e) {
       alert(`저장 오류: ${String(e)}`);
     }
   };
 
-  const loadMenus = useCallback(() => fetch('/api/menu').then(r => r.json()).then(setMenus), []);
+  const loadMenus = useCallback(() => adminFetch('/api/menu').then(r => r.json()).then(setMenus), []);
   const loadStats = useCallback(() => {
     const url = selectedDate ? `/api/stats?date=${selectedDate}` : '/api/stats';
-    return fetch(url).then(r => r.json()).then(setStats);
+    return adminFetch(url).then(r => r.json()).then(setStats);
   }, [selectedDate]);
-  const loadDates = useCallback(() => fetch('/api/admin/dates').then(r => r.json()).then(setAvailableDates), []);
+  const loadDates = useCallback(() => adminFetch('/api/admin/dates').then(r => r.json()).then(setAvailableDates), []);
 
   const loadUnpriced = (date?: string) => {
     const url = date ? `/api/admin/fix-prices?date=${date}` : '/api/admin/fix-prices';
-    return fetch(url).then(r => r.json()).then((items: UnpricedItem[]) => {
+    return adminFetch(url).then(r => r.json()).then((items: UnpricedItem[]) => {
       setUnpricedItems(items);
       setPriceEdits(Object.fromEntries(items.map(i => [i.name, i.currentPrice !== null ? String(i.currentPrice) : ''])));
     });
@@ -160,7 +169,7 @@ export default function AdminPage() {
     }
     if (Object.keys(prices).length === 0) return;
     const url = selectedDate ? `/api/admin/fix-prices?date=${selectedDate}` : '/api/admin/fix-prices';
-    await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) });
+    await adminFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prices) });
     await loadUnpriced(selectedDate || undefined);
     loadStats();
     alert('적용 완료');
@@ -172,7 +181,7 @@ export default function AdminPage() {
   const addMenu = async () => {
     if (!newName.trim()) return;
     const stockVal = newStock.trim() === '' ? null : Number(newStock);
-    await fetch('/api/menu', {
+    await adminFetch('/api/menu', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: newName.trim(), type: newType, price: Number(newPrice) || 0, stock: stockVal }),
     });
@@ -182,7 +191,7 @@ export default function AdminPage() {
   const saveStock = async (id: number) => {
     const val = editingStockVal.trim();
     const stock = val === '' || val === '무제한' ? null : Number(val);
-    await fetch(`/api/menu/${id}`, {
+    await adminFetch(`/api/menu/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stock }),
     });
@@ -192,12 +201,12 @@ export default function AdminPage() {
 
   const deleteMenu = async (id: number) => {
     if (!confirm('삭제하시겠습니까?')) return;
-    await fetch(`/api/menu/${id}`, { method: 'DELETE' });
+    await adminFetch(`/api/menu/${id}`, { method: 'DELETE' });
     loadMenus();
   };
 
   const moveMenu = async (id: number, direction: 'up' | 'down') => {
-    await fetch(`/api/menu/${id}`, {
+    await adminFetch(`/api/menu/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ move: direction }),
     });
@@ -206,7 +215,8 @@ export default function AdminPage() {
 
   const cancelOrder = async (id: number) => {
     if (!confirm(`${id}번 주문을 취소하시겠습니까?`)) return;
-    await fetch(`/api/admin/orders/${id}`, { method: 'DELETE' });
+    await adminFetch(`/api/admin/orders/${id}`, { method: 'DELETE' });
+    refreshOrders();
   };
 
   const openOptions = (item: MenuItem) => {
@@ -220,7 +230,7 @@ export default function AdminPage() {
   const saveOptions = async () => {
     if (!optItem) return;
     try {
-      const res = await fetch(`/api/menu/${optItem.id}/options`, {
+      const res = await adminFetch(`/api/menu/${optItem.id}/options`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ groups: editGroups }),
       });
@@ -256,7 +266,8 @@ export default function AdminPage() {
       : '전체 주문을 초기화하시겠습니까?\n(모든 데이터가 삭제됩니다)';
     if (!confirm(msg)) return;
     const url = date ? `/api/admin/reset?date=${date}` : '/api/admin/reset';
-    await fetch(url, { method: 'POST' });
+    await adminFetch(url, { method: 'POST' });
+    refreshOrders();
     alert('초기화 완료'); loadDates(); loadStats();
   };
 

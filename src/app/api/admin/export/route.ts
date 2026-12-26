@@ -1,11 +1,14 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest } from 'next/server';
 import { getOrdersForExport, getItemSummary } from '@/lib/store';
+import { denyUnlessAdmin } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const date = req.nextUrl.searchParams.get('date') ?? undefined;
-  const summary = getItemSummary(date);
-  const rows = getOrdersForExport(date);
+  const summary = await getItemSummary(date);
+  const rows = await getOrdersForExport(date);
 
   const directItems = summary.filter(s => !s.isOption);
   const optionItems = summary.filter(s => s.isOption);
@@ -30,7 +33,7 @@ export async function GET(req: NextRequest) {
 
   const filename = date
     ? `${date}_판매통계.csv`
-    : (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}_판매통계_전체.csv`; })();
+    : `${new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)}_판매통계_전체.csv`;
 
   return new Response(csv, {
     headers: {

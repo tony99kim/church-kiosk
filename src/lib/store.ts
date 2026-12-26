@@ -1,5 +1,4 @@
-import Database from 'better-sqlite3';
-import path from 'path';
+import { getDb, withWriteLock, type Sql } from './db';
 
 export type Status = 'none' | 'preparing' | 'ready' | 'picked';
 
@@ -44,654 +43,431 @@ export interface Order {
   paymentMethod: 'cash' | 'transfer';
 }
 
-type SendFn = (data: string) => void;
+type Qtys = Record<string, number>;
+type ItemOptions = Record<string, Record<string, Record<string, number>>>;
 
-interface KioskState {
-  orders: Map<number, Order>;
-  nextId: number;
-  clients: Set<SendFn>;
-  cafeSlots: (number | null)[];
-  foodSlots: (number | null)[];
-  cafePickupSlots: (number | null)[];
-  foodPickupSlots: (number | null)[];
-}
+const KST_OFFSET = 9 * 60 * 60 * 1000;
+const SLOT_COUNT = 10;
 
-declare global {
-  // eslint-disable-next-line no-var
-  var _kioskState: KioskState | undefined;
-}
-
-const db = new Database(
-  process.env.DB_PATH ?? path.join(process.cwd(), 'kiosk.db')
-);
-// WAL: 동시 읽기 허용, busy_timeout: 잠금 충돌 시 최대 5초 대기 (빌드 타임 SQLITE_BUSY 방지)
-db.pragma('journal_mode = WAL');
-db.pragma('busy_timeout = 5000');
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS orders (
-    id           INTEGER PRIMARY KEY,
-    cafe_items   TEXT    NOT NULL,
-    food_items   TEXT    NOT NULL,
-    cafe_status  TEXT    NOT NULL,
-    food_status  TEXT    NOT NULL,
-    created_at   INTEGER NOT NULL,
-    item_options TEXT    NOT NULL DEFAULT '{}',
-    cancelled    INTEGER NOT NULL DEFAULT 0
-  );
-
-  CREATE TABLE IF NOT EXISTS menu_items (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    name       TEXT    NOT NULL,
-    type       TEXT    NOT NULL CHECK(type IN ('cafe','food')),
-    price      INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_set     INTEGER NOT NULL DEFAULT 0
-  );
-
-  CREATE TABLE IF NOT EXISTS option_groups (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    menu_item_id INTEGER NOT NULL,
-    name         TEXT    NOT NULL,
-    required     INTEGER NOT NULL DEFAULT 1,
-    sort_order   INTEGER NOT NULL DEFAULT 0
-  );
-
-  CREATE TABLE IF NOT EXISTS option_items (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_id   INTEGER NOT NULL,
-    name       TEXT    NOT NULL,
-    price      INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 0
-  );
-`);
-
-try { db.exec("ALTER TABLE orders ADD COLUMN item_options TEXT NOT NULL DEFAULT '{}'"); } catch {}
-try { db.exec('ALTER TABLE orders ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0'); } catch {}
-try { db.exec('ALTER TABLE menu_items ADD COLUMN price INTEGER NOT NULL DEFAULT 0'); } catch {}
-try { db.exec('ALTER TABLE menu_items ADD COLUMN is_set INTEGER NOT NULL DEFAULT 0'); } catch {}
-try { db.exec('ALTER TABLE option_groups ADD COLUMN max_qty INTEGER NOT NULL DEFAULT 1'); } catch {}
-try { db.exec('ALTER TABLE menu_items ADD COLUMN stock INTEGER DEFAULT NULL'); } catch {}
-try { db.exec('ALTER TABLE option_items ADD COLUMN linked_menu_item_id INTEGER DEFAULT NULL'); } catch {}
-try { db.exec("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'"); } catch {}
-try { db.exec("ALTER TABLE orders ADD COLUMN item_prices TEXT NOT NULL DEFAULT '{}'"); } catch {}
-
-// ── 메뉴 옵션 그룹 저장 (replace all) ────────────────────────
-export function saveMenuOptions(
-  menuItemId: number,
-  groups: Array<{ name: string; required: boolean; maxQty?: number; options: Array<{ name: string; price: number; linkedMenuItemId?: number | null }> }>
-): void {
-  db.transaction(() => {
-    const gids = (db.prepare('SELECT id FROM option_groups WHERE menu_item_id = ?').all(menuItemId) as { id: number }[]).map(r => r.id);
-    for (const gid of gids) db.prepare('DELETE FROM option_items WHERE group_id = ?').run(gid);
-    db.prepare('DELETE FROM option_groups WHERE menu_item_id = ?').run(menuItemId);
-
-    const insGroup = db.prepare('INSERT INTO option_groups (menu_item_id, name, required, max_qty, sort_order) VALUES (?, ?, ?, ?, ?)');
-    const insItem  = db.prepare('INSERT INTO option_items  (group_id, name, price, sort_order, linked_menu_item_id) VALUES (?, ?, ?, ?, ?)');
-
-    groups.forEach((g, gi) => {
-      const { lastInsertRowid: gid } = insGroup.run(menuItemId, g.name, g.required ? 1 : 0, g.maxQty ?? 1, gi);
-      g.options.forEach((o, oi) => insItem.run(gid, o.name, o.price, oi, o.linkedMenuItemId ?? null));
-    });
-  })();
-}
-
-// ── 시드 ────────────────────────────────────────────────────
-const SEED_ITEMS = [
-  ['아이스티', 'cafe', 2000, 1, 0], ['아이스커피', 'cafe', 2000, 2, 0],
-  ['매실차', 'cafe', 2000, 3, 0],   ['생과일바나나주스', 'cafe', 3000, 4, 0],
-  ['멸치주먹밥', 'food', 2000, 1, 0],     ['참치마요주먹밥', 'food', 2000, 2, 0],
-  ['짜장범벅', 'food', 2000, 3, 0],       ['육개장', 'food', 2000, 4, 0],
-  ['세트메뉴(주먹밥2+컵라면1)', 'food', 5000, 5, 1],
-] as const;
-
-const menuCount = (db.prepare('SELECT COUNT(*) as c FROM menu_items').get() as { c: number }).c;
-if (menuCount === 0) {
-  const seed = db.prepare('INSERT INTO menu_items (name, type, price, sort_order, is_set) VALUES (?, ?, ?, ?, ?)');
-  db.transaction(() => { SEED_ITEMS.forEach(([n, t, p, o, s]) => seed.run(n, t, p, o, s)); })();
-} else {
-  const upPrice = db.prepare('UPDATE menu_items SET price = ? WHERE name = ? AND price = 0');
-  const upSet   = db.prepare('UPDATE menu_items SET is_set = 1 WHERE name = ? AND is_set = 0');
-  db.transaction(() => {
-    SEED_ITEMS.forEach(([n, , p]) => upPrice.run(p, n));
-    upSet.run('세트메뉴(주먹밥2+컵라면1)');
-  })();
-}
-
-// 세트메뉴 옵션 그룹 시딩 (주먹밥 ①②를 maxQty=2 그룹으로 통합)
-const setMenuItem = db.prepare("SELECT id FROM menu_items WHERE name = '세트메뉴(주먹밥2+컵라면1)'").get() as { id: number } | undefined;
-if (setMenuItem) {
-  const oldGroup = db.prepare("SELECT id FROM option_groups WHERE name = '주먹밥 ①' AND menu_item_id = ?").get(setMenuItem.id);
-  const gc = (db.prepare('SELECT COUNT(*) as c FROM option_groups WHERE menu_item_id = ?').get(setMenuItem.id) as { c: number }).c;
-  if (gc === 0 || oldGroup) {
-    saveMenuOptions(setMenuItem.id, [
-      { name: '주먹밥 선택', required: true, maxQty: 2, options: [{ name: '멸치주먹밥', price: 0 }, { name: '참치마요주먹밥', price: 0 }] },
-      { name: '컵라면 선택', required: true, maxQty: 1, options: [{ name: '짜장컵라면', price: 0 }, { name: '육개장컵라면', price: 0 }] },
-    ]);
-  }
-}
-
-// ── DB 로드 ─────────────────────────────────────────────────
 type DbRow = {
-  id: number; cafe_items: string; food_items: string;
-  cafe_status: Status; food_status: Status; created_at: number; item_options: string; cancelled: number;
-  payment_method: 'cash' | 'transfer'; item_prices: string;
+  id: number; cafe_items: string; food_items: string; item_options: string; item_prices: string;
+  cafe_status: Status; food_status: Status; payment_method: 'cash' | 'transfer'; cancelled: boolean;
+  created_at: number;
+  cafe_slot: number | null; food_slot: number | null; cafe_pickup_slot: number | null; food_pickup_slot: number | null;
 };
 
-function loadFromDb(): Map<number, Order> {
-  const rows = db.prepare('SELECT * FROM orders WHERE cancelled = 0').all() as DbRow[];
-  const map = new Map<number, Order>();
-  for (const r of rows) {
-    let itemOptions: Record<string, Record<string, Record<string, number>>> = {};
-    try {
-      const raw = JSON.parse(r.item_options || '{}');
-      for (const [k, v] of Object.entries(raw)) {
-        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
-        const converted: Record<string, Record<string, number>> = {};
-        for (const [gk, gv] of Object.entries(v as Record<string, unknown>)) {
-          if (typeof gv === 'string') {
-            converted[gk] = { [gv]: 1 }; // 구 포맷 변환
-          } else if (gv && typeof gv === 'object' && !Array.isArray(gv)) {
-            converted[gk] = gv as Record<string, number>;
-          }
-        }
-        itemOptions[k] = converted;
-      }
-    } catch { /* ignore */ }
+// ── 공통 도우미 ──────────────────────────────────────────────
 
-    let cafeItems: Record<string, number> = {};
-    let foodItems: Record<string, number> = {};
-    try { cafeItems = JSON.parse(r.cafe_items); } catch {}
-    try { foodItems = JSON.parse(r.food_items); } catch {}
-
-    map.set(r.id, {
-      id: r.id,
-      cafeItems,
-      foodItems,
-      cafeStatus: r.cafe_status,
-      foodStatus: r.food_status,
-      createdAt: r.created_at,
-      itemOptions,
-      paymentMethod: r.payment_method ?? 'cash',
-    });
-  }
-  return map;
+function parseJson<T extends object>(text: string): T {
+  try { return JSON.parse(text || '{}') ?? {}; } catch { return {} as T; }
 }
-
-function getNextId(): number {
-  const row = db.prepare('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM orders').get() as { next_id: number };
-  return row.next_id;
-}
-
-function initSlots(orders: Map<number, Order>) {
-  const cafe:   (number | null)[] = Array(10).fill(null);
-  const food:   (number | null)[] = Array(10).fill(null);
-  const cafePU: (number | null)[] = Array(10).fill(null);
-  const foodPU: (number | null)[] = Array(10).fill(null);
-  Array.from(orders.values()).filter(o => o.cafeStatus === 'preparing' || o.cafeStatus === 'ready').sort((a, b) => a.createdAt - b.createdAt).slice(0, 10).forEach((o, i) => { cafe[i]   = o.id; o.cafeSlot        = i + 1; });
-  Array.from(orders.values()).filter(o => o.foodStatus === 'preparing' || o.foodStatus === 'ready').sort((a, b) => a.createdAt - b.createdAt).slice(0, 10).forEach((o, i) => { food[i]   = o.id; o.foodSlot        = i + 1; });
-  Array.from(orders.values()).filter(o => o.cafeStatus === 'preparing' || o.cafeStatus === 'ready').sort((a, b) => a.createdAt - b.createdAt).slice(0, 10).forEach((o, i) => { cafePU[i] = o.id; o.cafePickupSlot  = i + 1; });
-  Array.from(orders.values()).filter(o => o.foodStatus === 'preparing' || o.foodStatus === 'ready').sort((a, b) => a.createdAt - b.createdAt).slice(0, 10).forEach((o, i) => { foodPU[i] = o.id; o.foodPickupSlot  = i + 1; });
-  return { cafe, food, cafePU, foodPU };
-}
-
-let state: KioskState;
-if (globalThis._kioskState) {
-  state = globalThis._kioskState;
-  if (!state.cafeSlots) {
-    const { cafe, food, cafePU, foodPU } = initSlots(state.orders);
-    state.cafeSlots        = cafe;
-    state.foodSlots        = food;
-    state.cafePickupSlots  = cafePU;
-    state.foodPickupSlots  = foodPU;
-  }
-  if (!state.cafePickupSlots) {
-    const { cafePU, foodPU } = initSlots(state.orders);
-    state.cafePickupSlots = cafePU;
-    state.foodPickupSlots = foodPU;
-  }
-} else {
-  const orders = loadFromDb();
-  const { cafe, food, cafePU, foodPU } = initSlots(orders);
-  state = { orders, nextId: getNextId(), clients: new Set(), cafeSlots: cafe, foodSlots: food, cafePickupSlots: cafePU, foodPickupSlots: foodPU };
-  globalThis._kioskState = state;
-}
-
-export function getOrders(): Order[] {
-  return Array.from(state.orders.values()).filter(o =>
-    !(  (o.cafeStatus === 'picked' || o.cafeStatus === 'none') &&
-        (o.foodStatus === 'picked' || o.foodStatus === 'none')  )
-  );
-}
-
-function broadcast() {
-  const data = JSON.stringify(getOrders());
-  for (const fn of state.clients) {
-    try { fn(data); } catch { state.clients.delete(fn); }
-  }
-}
-
-export function addClient(fn: SendFn) { state.clients.add(fn); }
-export function removeClient(fn: SendFn) { state.clients.delete(fn); }
-
-type SlotKey = 'cafeSlot' | 'foodSlot' | 'cafePickupSlot' | 'foodPickupSlot';
-type StatusKey = 'cafeStatus' | 'foodStatus';
-
-function assignSlot(slots: (number | null)[], order: Order, key: SlotKey) {
-  const i = slots.findIndex(s => s === null);
-  if (i >= 0) { slots[i] = order.id; order[key] = i + 1; }
-}
-
-function freeAndReassign(slots: (number | null)[], order: Order, slotKey: SlotKey, statusKey: StatusKey) {
-  if (!order[slotKey]) return;
-  slots[order[slotKey]! - 1] = null;
-  order[slotKey] = undefined;
-  const next = Array.from(state.orders.values())
-    .filter(o => o[statusKey] === 'preparing' && !o[slotKey])
-    .sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (next) assignSlot(slots, next, slotKey);
-}
-
-function freePickupAndReassign(slots: (number | null)[], order: Order, slotKey: 'cafePickupSlot' | 'foodPickupSlot', statusKey: StatusKey) {
-  if (!order[slotKey]) return;
-  slots[order[slotKey]! - 1] = null;
-  order[slotKey] = undefined;
-  const next = Array.from(state.orders.values())
-    .filter(o => (o[statusKey] === 'preparing' || o[statusKey] === 'ready') && !o[slotKey])
-    .sort((a, b) => a.createdAt - b.createdAt)[0];
-  if (next) assignSlot(slots, next, slotKey);
-}
-
-// 주문 시점 가격 스냅샷 — 이후 메뉴 이름/가격 변경이 기존 통계에 영향 없도록
-function snapshotPrices(names: string[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const n of names) {
-    if (!(n in out)) out[n] = (stmtSnapshotPrice.get(n) as { price: number } | undefined)?.price ?? 0;
-  }
-  return out;
-}
-
-const stmtInsert          = db.prepare('INSERT INTO orders (id, cafe_items, food_items, cafe_status, food_status, created_at, item_options, payment_method, item_prices) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-const stmtUpdate          = db.prepare('UPDATE orders SET cafe_status = ?, food_status = ? WHERE id = ?');
-const stmtGetStock        = db.prepare('SELECT stock FROM menu_items WHERE name = ? AND stock IS NOT NULL');
-const stmtGetLinkedItem   = db.prepare('SELECT mi.name FROM option_items oi JOIN menu_items mi ON oi.linked_menu_item_id = mi.id WHERE oi.name = ?');
-const stmtDecrStock       = db.prepare('UPDATE menu_items SET stock = MAX(0, stock - ?) WHERE name = ? AND stock IS NOT NULL AND stock > 0');
-const stmtRestoreStock    = db.prepare('UPDATE menu_items SET stock = stock + ? WHERE name = ? AND stock IS NOT NULL');
-const stmtDeductStock     = db.prepare('UPDATE menu_items SET stock = MAX(0, stock - ?) WHERE name = ? AND stock IS NOT NULL');
-const stmtGetItemPrices   = db.prepare('SELECT item_prices FROM orders WHERE id = ?');
-const stmtCancelOrder     = db.prepare('UPDATE orders SET cancelled = 1 WHERE id = ?');
-const stmtSnapshotPrice   = db.prepare('SELECT price FROM menu_items WHERE name = ?');
-const stmtWriteItemPrices = db.prepare('UPDATE orders SET item_prices = ? WHERE id = ?');
-
-export function createOrder(
-  cafeItems: Record<string, number>,
-  foodItems: Record<string, number>,
-  itemOptions: Record<string, Record<string, Record<string, number>>> = {},
-  paymentMethod: 'cash' | 'transfer' = 'cash'
-): Order {
-  // "(2)", "(3)" 접미사를 제거해 base name 기준으로 수량 합산 후 재고 체크
-  const qtyByBase: Record<string, number> = {};
-  for (const [name, qty] of Object.entries({ ...cafeItems, ...foodItems })) {
-    if (qty <= 0) continue;
-    const base = baseName(name);
-    qtyByBase[base] = (qtyByBase[base] ?? 0) + qty;
-  }
-  // 옵션에 연동된 메뉴 아이템 재고도 합산
-  for (const [itemName, groupMap] of Object.entries(itemOptions)) {
-    const parentQty = (cafeItems[itemName] ?? 0) + (foodItems[itemName] ?? 0);
-    if (parentQty <= 0 || !groupMap) continue;
-    for (const optMap of Object.values(groupMap as Record<string, Record<string, number>>)) {
-      if (!optMap) continue;
-      for (const [optName, optQty] of Object.entries(optMap)) {
-        if (optQty <= 0) continue;
-        const linked = stmtGetLinkedItem.get(optName) as { name: string } | undefined;
-        if (linked) qtyByBase[linked.name] = (qtyByBase[linked.name] ?? 0) + parentQty * optQty;
-      }
-    }
-  }
-
-  for (const [base, total] of Object.entries(qtyByBase)) {
-    const row = stmtGetStock.get(base) as { stock: number } | undefined;
-    if (row && row.stock < total) throw new Error(`sold_out:${base}`);
-  }
-
-  const hasCafe = Object.values(cafeItems).some(v => v > 0);
-  const hasFood = Object.values(foodItems).some(v => v > 0);
-  const order: Order = {
-    id: state.nextId++,
-    cafeItems: hasCafe ? cafeItems : {},
-    foodItems: hasFood ? foodItems : {},
-    cafeStatus: hasCafe ? 'preparing' : 'none',
-    foodStatus: hasFood ? 'preparing' : 'none',
-    createdAt: Date.now(),
-    itemOptions,
-    paymentMethod,
-  };
-  if (hasCafe) { assignSlot(state.cafeSlots, order, 'cafeSlot'); assignSlot(state.cafePickupSlots, order, 'cafePickupSlot'); }
-  if (hasFood) { assignSlot(state.foodSlots, order, 'foodSlot'); assignSlot(state.foodPickupSlots, order, 'foodPickupSlot'); }
-  const itemPrices = snapshotPrices([...new Set(Object.keys(qtyByBase))]);
-  db.transaction(() => {
-    stmtInsert.run(order.id, JSON.stringify(order.cafeItems), JSON.stringify(order.foodItems),
-      order.cafeStatus, order.foodStatus, order.createdAt, JSON.stringify(itemOptions), paymentMethod, JSON.stringify(itemPrices));
-    for (const [base, total] of Object.entries(qtyByBase)) stmtDecrStock.run(total, base);
-  })();
-  state.orders.set(order.id, order);
-  broadcast();
-  return order;
-}
-
-export function updateOrder(id: number, action: string): boolean {
-  const order = state.orders.get(id);
-  if (!order) return false;
-
-  const prevCafe = order.cafeStatus;
-  const prevFood = order.foodStatus;
-
-  ({
-    'cafe-ready': () => {
-      if (order.cafeStatus === 'preparing') {
-        order.cafeStatus = 'ready';
-        if (!order.cafePickupSlot) assignSlot(state.cafePickupSlots, order, 'cafePickupSlot');
-      }
-    },
-    'food-ready': () => {
-      if (order.foodStatus === 'preparing') {
-        order.foodStatus = 'ready';
-        if (!order.foodPickupSlot) assignSlot(state.foodPickupSlots, order, 'foodPickupSlot');
-      }
-    },
-    'cafe-pickup': () => {
-      if (order.cafeStatus === 'ready') {
-        order.cafeStatus = 'picked';
-        freeAndReassign(state.cafeSlots, order, 'cafeSlot', 'cafeStatus');
-        freePickupAndReassign(state.cafePickupSlots, order, 'cafePickupSlot', 'cafeStatus');
-      }
-    },
-    'food-pickup': () => {
-      if (order.foodStatus === 'ready') {
-        order.foodStatus = 'picked';
-        freeAndReassign(state.foodSlots, order, 'foodSlot', 'foodStatus');
-        freePickupAndReassign(state.foodPickupSlots, order, 'foodPickupSlot', 'foodStatus');
-      }
-    },
-  } as Record<string, () => void>)[action]?.();
-
-  try {
-    stmtUpdate.run(order.cafeStatus, order.foodStatus, order.id);
-  } catch (e) {
-    // DB 실패 시 메모리 상태 롤백
-    order.cafeStatus = prevCafe;
-    order.foodStatus = prevFood;
-    console.error('updateOrder DB error:', e);
-    return false;
-  }
-
-  broadcast();
-  return true;
-}
-
-// ── 메뉴 CRUD ────────────────────────────────────────────────
-type DbMenuRow   = { id: number; name: string; type: 'cafe' | 'food'; price: number; sort_order: number; stock: number | null };
-type DbGroupRow  = { id: number; menu_item_id: number; name: string; required: number; max_qty: number };
-type DbOptionRow = { id: number; group_id: number; name: string; price: number; linked_menu_item_id: number | null };
-
-export function getMenuItems(): MenuItem[] {
-  const items      = db.prepare('SELECT * FROM menu_items ORDER BY type, sort_order, id').all() as DbMenuRow[];
-  const allGroups  = db.prepare('SELECT * FROM option_groups ORDER BY sort_order, id').all() as DbGroupRow[];
-  const allOptions = db.prepare('SELECT * FROM option_items ORDER BY sort_order, id').all() as DbOptionRow[];
-
-  const optsByGroup = new Map<number, OptionItem[]>();
-  for (const o of allOptions) {
-    if (!optsByGroup.has(o.group_id)) optsByGroup.set(o.group_id, []);
-    optsByGroup.get(o.group_id)!.push({ id: o.id, name: o.name, price: o.price, linkedMenuItemId: o.linked_menu_item_id ?? null });
-  }
-  const groupsByItem = new Map<number, OptionGroup[]>();
-  for (const g of allGroups) {
-    if (!groupsByItem.has(g.menu_item_id)) groupsByItem.set(g.menu_item_id, []);
-    groupsByItem.get(g.menu_item_id)!.push({ id: g.id, name: g.name, required: g.required === 1, maxQty: g.max_qty ?? 1, options: optsByGroup.get(g.id) ?? [] });
-  }
-
-  return items.map(r => ({ id: r.id, name: r.name, type: r.type, price: r.price, sortOrder: r.sort_order, stock: r.stock ?? null, optionGroups: groupsByItem.get(r.id) ?? [] }));
-}
-
-export function addMenuItem(name: string, type: 'cafe' | 'food', price: number, stock?: number | null): MenuItem {
-  const maxOrder = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM menu_items WHERE type = ?').get(type) as { next: number }).next;
-  const s = stock ?? null;
-  const { lastInsertRowid: id } = db.prepare('INSERT INTO menu_items (name, type, price, sort_order, stock) VALUES (?, ?, ?, ?, ?)').run(name, type, price, maxOrder, s);
-  return { id: Number(id), name, type, price, sortOrder: maxOrder, stock: s, optionGroups: [] };
-}
-
-export function setMenuStock(id: number, stock: number | null): void {
-  db.prepare('UPDATE menu_items SET stock = ? WHERE id = ?').run(stock, id);
-}
-
-export function updateMenuItem(id: number, data: { name?: string; price?: number }): void {
-  if (data.price !== undefined) {
-    // 가격 변경 전에 이 메뉴를 참조하는 구형 주문(item_prices 없는)에 현재 가격을 스냅샷
-    const item = db.prepare('SELECT name, price FROM menu_items WHERE id = ?').get(id) as { name: string; price: number } | undefined;
-    if (item) {
-      const orders = db.prepare('SELECT id, cafe_items, food_items, item_prices FROM orders').all() as {
-        id: number; cafe_items: string; food_items: string; item_prices: string;
-      }[];
-      db.transaction(() => {
-        for (const order of orders) {
-          let cafe: Record<string, number> = {};
-          let food: Record<string, number> = {};
-          let prices: Record<string, number> = {};
-          try { cafe = JSON.parse(order.cafe_items); } catch {}
-          try { food = JSON.parse(order.food_items); } catch {}
-          try { prices = JSON.parse(order.item_prices || '{}'); } catch {}
-          const referenced = Object.keys({ ...cafe, ...food }).some(n => baseName(n) === item.name);
-          if (referenced && !(item.name in prices)) {
-            prices[item.name] = item.price;
-            stmtWriteItemPrices.run(JSON.stringify(prices), order.id);
-          }
-        }
-        db.prepare('UPDATE menu_items SET price = ? WHERE id = ?').run(data.price, id);
-      })();
-    } else {
-      db.prepare('UPDATE menu_items SET price = ? WHERE id = ?').run(data.price, id);
-    }
-  }
-  if (data.name !== undefined) db.prepare('UPDATE menu_items SET name = ? WHERE id = ?').run(data.name, id);
-}
-
-export function editOrder(
-  id: number,
-  newCafeItems: Record<string, number>,
-  newFoodItems: Record<string, number>,
-  newItemOptions: Record<string, Record<string, Record<string, number>>>
-): boolean {
-  const order = state.orders.get(id);
-  if (!order) return false;
-
-  // cancelOrder/createOrder와 동일한 패턴: cafe+food 합산
-  const linkedQtys = (
-    cafeItems: Record<string, number>,
-    foodItems: Record<string, number>,
-    opts: Record<string, Record<string, Record<string, number>>>
-  ): Record<string, number> => {
-    const result: Record<string, number> = {};
-    for (const [itemName, groupMap] of Object.entries(opts)) {
-      const parentQty = (cafeItems[itemName] ?? 0) + (foodItems[itemName] ?? 0);
-      if (parentQty <= 0) continue;
-      for (const optMap of Object.values(groupMap)) {
-        for (const [optName, optQty] of Object.entries(optMap)) {
-          if (optQty <= 0) continue;
-          const linked = stmtGetLinkedItem.get(optName) as { name: string } | undefined;
-          if (linked) result[linked.name] = (result[linked.name] ?? 0) + parentQty * optQty;
-        }
-      }
-    }
-    return result;
-  };
-
-  const oldLinked = linkedQtys(order.cafeItems, order.foodItems, order.itemOptions ?? {});
-  const newLinked = linkedQtys(newCafeItems, newFoodItems, newItemOptions);
-
-  db.transaction(() => {
-    // 직접 항목 재고 diff — baseName으로 집계해서 "(2)" suffix 붙은 항목도 올바르게 처리
-    const oldAll = { ...order.cafeItems, ...order.foodItems };
-    const newAll = { ...newCafeItems, ...newFoodItems };
-    const diffByBase: Record<string, number> = {};
-    for (const name of new Set([...Object.keys(oldAll), ...Object.keys(newAll)])) {
-      const base = baseName(name);
-      diffByBase[base] = (diffByBase[base] ?? 0) + (oldAll[name] ?? 0) - (newAll[name] ?? 0);
-    }
-    for (const [base, diff] of Object.entries(diffByBase)) {
-      if (diff > 0) stmtRestoreStock.run(diff, base);
-      else if (diff < 0) stmtDeductStock.run(-diff, base);
-    }
-    // 옵션 연동 재고 diff (linked.name은 이미 DB의 base name)
-    for (const name of new Set([...Object.keys(oldLinked), ...Object.keys(newLinked)])) {
-      const diff = (oldLinked[name] ?? 0) - (newLinked[name] ?? 0);
-      if (diff > 0) stmtRestoreStock.run(diff, name);
-      else if (diff < 0) stmtDeductStock.run(-diff, name);
-    }
-    const existingPrices = JSON.parse(
-      (stmtGetItemPrices.get(id) as { item_prices: string } | undefined)?.item_prices || '{}'
-    ) as Record<string, number>;
-    const newNames = [...new Set([...Object.keys(newCafeItems), ...Object.keys(newFoodItems)].map(baseName))].filter(n => !(n in existingPrices));
-    const mergedPrices = { ...existingPrices, ...snapshotPrices(newNames) };
-    db.prepare('UPDATE orders SET cafe_items = ?, food_items = ?, item_options = ?, item_prices = ? WHERE id = ?')
-      .run(JSON.stringify(newCafeItems), JSON.stringify(newFoodItems), JSON.stringify(newItemOptions), JSON.stringify(mergedPrices), id);
-  })();
-
-  order.cafeItems = newCafeItems;
-  order.foodItems = newFoodItems;
-  order.itemOptions = newItemOptions;
-  broadcast();
-  return true;
-}
-
-export function moveMenuItem(id: number, direction: 'up' | 'down'): void {
-  const item = db.prepare('SELECT id, type, sort_order FROM menu_items WHERE id = ?').get(id) as { id: number; type: string; sort_order: number } | undefined;
-  if (!item) return;
-  const neighbor = db.prepare(
-    direction === 'up'
-      ? 'SELECT id, sort_order FROM menu_items WHERE type = ? AND sort_order < ? ORDER BY sort_order DESC LIMIT 1'
-      : 'SELECT id, sort_order FROM menu_items WHERE type = ? AND sort_order > ? ORDER BY sort_order ASC LIMIT 1'
-  ).get(item.type, item.sort_order) as { id: number; sort_order: number } | undefined;
-  if (!neighbor) return;
-  db.transaction(() => {
-    db.prepare('UPDATE menu_items SET sort_order = ? WHERE id = ?').run(neighbor.sort_order, item.id);
-    db.prepare('UPDATE menu_items SET sort_order = ? WHERE id = ?').run(item.sort_order, neighbor.id);
-  })();
-}
-
-export function deleteMenuItem(id: number): boolean {
-  const item = db.prepare('SELECT name, price FROM menu_items WHERE id = ?').get(id) as { name: string; price: number } | undefined;
-  if (!item) return false;
-
-  const gids = (db.prepare('SELECT id FROM option_groups WHERE menu_item_id = ?').all(id) as { id: number }[]).map(r => r.id);
-  // 삭제 전: 이 메뉴를 포함한 주문들의 item_prices에 현재 가격을 스냅샷으로 기록
-  // (item_prices 기능 이전 주문의 fallback이 사라지는 문제 방지)
-  const orders = db.prepare('SELECT id, cafe_items, food_items, item_prices FROM orders').all() as {
-    id: number; cafe_items: string; food_items: string; item_prices: string;
-  }[];
-  db.transaction(() => {
-    for (const order of orders) {
-      let cafe: Record<string, number> = {};
-      let food: Record<string, number> = {};
-      let prices: Record<string, number> = {};
-      try { cafe = JSON.parse(order.cafe_items); } catch {}
-      try { food = JSON.parse(order.food_items); } catch {}
-      try { prices = JSON.parse(order.item_prices || '{}'); } catch {}
-      const referenced = Object.keys({ ...cafe, ...food }).some(n => baseName(n) === item.name);
-      if (referenced && !(item.name in prices)) {
-        prices[item.name] = item.price;
-        stmtWriteItemPrices.run(JSON.stringify(prices), order.id);
-      }
-    }
-    for (const gid of gids) db.prepare('DELETE FROM option_items WHERE group_id = ?').run(gid);
-    db.prepare('DELETE FROM option_groups WHERE menu_item_id = ?').run(id);
-    db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
-  })();
-  return true;
-}
-
-// ── 통계 / 내보내기 ──────────────────────────────────────────
 
 // "세트메뉴 (2)" → "세트메뉴" (같은 주문에 여러 조합 담을 때 붙는 접미사 제거)
 function baseName(name: string): string {
   return name.replace(/ \(\d+\)$/, '');
 }
 
-export function getUnpricedItems(date?: string): { name: string; currentPrice: number | null; orderCount: number }[] {
-  // 전체 주문 스캔 — item_prices가 부분적으로 채워진 경우도 처리
-  const sql = date
-    ? "SELECT id, cafe_items, food_items, item_prices FROM orders WHERE cancelled = 0 AND date(created_at/1000, 'unixepoch', '+9 hours') = ?"
-    : 'SELECT id, cafe_items, food_items, item_prices FROM orders WHERE cancelled = 0';
-  const rows = (date ? db.prepare(sql).all(date) : db.prepare(sql).all()) as { id: number; cafe_items: string; food_items: string; item_prices: string }[];
+function kstDate(ms: number): string {
+  return new Date(ms + KST_OFFSET).toISOString().slice(0, 10);
+}
 
-  const currentPrices = new Map(
-    (db.prepare('SELECT name, price FROM menu_items').all() as { name: string; price: number }[]).map(m => [m.name, m.price])
-  );
-  const nameCount: Record<string, number> = {};
-  for (const row of rows) {
-    let cafe: Record<string, number> = {};
-    let food: Record<string, number> = {};
-    let prices: Record<string, number> = {};
-    try { cafe = JSON.parse(row.cafe_items); } catch {}
-    try { food = JSON.parse(row.food_items); } catch {}
-    try { prices = JSON.parse(row.item_prices || '{}'); } catch {}
-    for (const n of Object.keys({ ...cafe, ...food })) {
-      const b = baseName(n);
-      // item_prices에도 없고 현재 메뉴에도 없는 것만 — fallback 불가한 항목
-      if (!(b in prices) && !currentPrices.has(b)) {
-        nameCount[b] = (nameCount[b] ?? 0) + 1;
+const kstDateSql = (db: Sql) =>
+  db`to_char(to_timestamp(created_at / 1000.0) AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')`;
+
+// created_at은 BIGINT라 그대로 읽으면 문자열이 되므로 숫자로 바꿔 읽는다
+const orderColumns = (db: Sql) => db`
+  id, cafe_items, food_items, item_options, item_prices, cafe_status, food_status, payment_method, cancelled,
+  created_at::float8 AS created_at, cafe_slot, food_slot, cafe_pickup_slot, food_pickup_slot`;
+
+async function selectOrders(
+  db: Sql,
+  { date, includeCancelled = false }: { date?: string; includeCancelled?: boolean } = {}
+): Promise<DbRow[]> {
+  return db<DbRow[]>`
+    SELECT ${orderColumns(db)} FROM kiosk.orders
+    WHERE TRUE
+      ${includeCancelled ? db`` : db`AND NOT cancelled`}
+      ${date ? db`AND ${kstDateSql(db)} = ${date}` : db``}
+    ORDER BY id`;
+}
+
+async function currentPrices(db: Sql): Promise<Map<string, number>> {
+  const rows = await db<{ name: string; price: number }[]>`SELECT name, price FROM kiosk.menu_items`;
+  return new Map(rows.map(m => [m.name, m.price]));
+}
+
+function toOrder(r: DbRow): Order {
+  return {
+    id: r.id,
+    cafeItems: parseJson(r.cafe_items),
+    foodItems: parseJson(r.food_items),
+    cafeStatus: r.cafe_status,
+    foodStatus: r.food_status,
+    createdAt: r.created_at,
+    cafeSlot: r.cafe_slot ?? undefined,
+    foodSlot: r.food_slot ?? undefined,
+    cafePickupSlot: r.cafe_pickup_slot ?? undefined,
+    foodPickupSlot: r.food_pickup_slot ?? undefined,
+    itemOptions: parseJson(r.item_options),
+    paymentMethod: r.payment_method,
+  };
+}
+
+// ── 준비대·수령대 배정 ───────────────────────────────────────
+
+const SLOT_RULES = [
+  { slot: 'cafeSlot',       status: 'cafeStatus', waiting: ['preparing'] },
+  { slot: 'foodSlot',       status: 'foodStatus', waiting: ['preparing'] },
+  { slot: 'cafePickupSlot', status: 'cafeStatus', waiting: ['preparing', 'ready'] },
+  { slot: 'foodPickupSlot', status: 'foodStatus', waiting: ['preparing', 'ready'] },
+] as const;
+
+const isActive = (s: Status) => s === 'preparing' || s === 'ready';
+
+/** 끝난 주문의 자리를 비우고, 빈 자리에 오래 기다린 주문부터 배정한다. */
+async function reassignSlots(tx: Sql): Promise<void> {
+  const rows = await tx<DbRow[]>`
+    SELECT ${orderColumns(tx)} FROM kiosk.orders
+    WHERE NOT cancelled AND (
+      cafe_status IN ('preparing', 'ready') OR food_status IN ('preparing', 'ready')
+      OR cafe_slot IS NOT NULL OR food_slot IS NOT NULL
+      OR cafe_pickup_slot IS NOT NULL OR food_pickup_slot IS NOT NULL)
+    ORDER BY created_at, id`;
+  const orders = rows.map(toOrder);
+  const changed = new Set<Order>();
+
+  for (const { slot, status, waiting } of SLOT_RULES) {
+    const used = new Set<number>();
+    for (const o of orders) {
+      if (!o[slot]) continue;
+      if (isActive(o[status])) used.add(o[slot]!);
+      else { o[slot] = undefined; changed.add(o); }
+    }
+    for (const o of orders) {
+      if (o[slot] || !(waiting as readonly Status[]).includes(o[status])) continue;
+      let n = 1;
+      while (used.has(n)) n++;
+      if (n > SLOT_COUNT) break;
+      used.add(n);
+      o[slot] = n;
+      changed.add(o);
+    }
+  }
+
+  for (const o of changed) {
+    await tx`
+      UPDATE kiosk.orders SET
+        cafe_slot = ${o.cafeSlot ?? null}, food_slot = ${o.foodSlot ?? null},
+        cafe_pickup_slot = ${o.cafePickupSlot ?? null}, food_pickup_slot = ${o.foodPickupSlot ?? null}
+      WHERE id = ${o.id}`;
+  }
+}
+
+// ── 재고 ─────────────────────────────────────────────────────
+
+/** 옵션 이름 → 재고를 함께 쓰는 메뉴 이름 */
+async function linkedMenus(tx: Sql): Promise<Map<string, string>> {
+  const rows = await tx<{ option: string; menu: string }[]>`
+    SELECT oi.name AS option, mi.name AS menu
+    FROM kiosk.option_items oi JOIN kiosk.menu_items mi ON oi.linked_menu_item_id = mi.id
+    ORDER BY oi.id DESC`;
+  return new Map(rows.map(r => [r.option, r.menu])); // 이름이 겹치면 먼저 만든 옵션이 우선
+}
+
+/** 주문 하나가 쓰는 메뉴별 재고 수량 (옵션에 연동된 메뉴 포함) */
+function stockUsage(cafeItems: Qtys, foodItems: Qtys, itemOptions: unknown, linked: Map<string, string>): Qtys {
+  const usage: Qtys = {};
+  for (const [name, qty] of [...Object.entries(cafeItems), ...Object.entries(foodItems)]) {
+    if (qty > 0) usage[baseName(name)] = (usage[baseName(name)] ?? 0) + qty;
+  }
+  for (const [itemName, groupMap] of Object.entries((itemOptions ?? {}) as Record<string, unknown>)) {
+    const parentQty = (cafeItems[itemName] ?? 0) + (foodItems[itemName] ?? 0);
+    if (parentQty <= 0 || !groupMap || typeof groupMap !== 'object') continue;
+    for (const optMap of Object.values(groupMap)) {
+      if (!optMap || typeof optMap !== 'object') continue;
+      for (const [optName, optQty] of Object.entries(optMap as Qtys)) {
+        const menu = linked.get(optName);
+        if (menu && optQty > 0) usage[menu] = (usage[menu] ?? 0) + parentQty * optQty;
       }
     }
   }
-  return Object.entries(nameCount).map(([name, orderCount]) => ({
-    name,
-    currentPrice: null,
-    orderCount,
-  })).sort((a, b) => b.orderCount - a.orderCount);
+  return usage;
 }
 
-export function applyLegacyPrices(prices: Record<string, number>, date?: string): void {
-  // 전체 주문 스캔 — 부분적으로 채워진 item_prices도 처리
-  const sql = date
-    ? "SELECT id, cafe_items, food_items, item_prices FROM orders WHERE cancelled = 0 AND date(created_at/1000, 'unixepoch', '+9 hours') = ?"
-    : 'SELECT id, cafe_items, food_items, item_prices FROM orders WHERE cancelled = 0';
-  const rows = (date ? db.prepare(sql).all(date) : db.prepare(sql).all()) as { id: number; cafe_items: string; food_items: string; item_prices: string }[];
+/** 수량이 양수면 재고를 늘리고 음수면 줄인다. 무제한(null) 메뉴는 그대로 둔다. */
+async function adjustStock(tx: Sql, delta: Qtys): Promise<void> {
+  for (const [name, d] of Object.entries(delta)) {
+    if (d !== 0) await tx`UPDATE kiosk.menu_items SET stock = GREATEST(0, stock + ${d}::int) WHERE name = ${name} AND stock IS NOT NULL`;
+  }
+}
 
-  db.transaction(() => {
-    for (const row of rows) {
-      let cafe: Record<string, number> = {};
-      let food: Record<string, number> = {};
-      let existing: Record<string, number> = {};
-      try { cafe = JSON.parse(row.cafe_items); } catch {}
-      try { food = JSON.parse(row.food_items); } catch {}
-      try { existing = JSON.parse(row.item_prices || '{}'); } catch {}
-      let changed = false;
-      for (const n of Object.keys({ ...cafe, ...food })) {
-        const b = baseName(n);
-        if (b in prices && !(b in existing)) { existing[b] = prices[b]; changed = true; }
-      }
-      if (changed) stmtWriteItemPrices.run(JSON.stringify(existing), row.id);
+async function restoreStock(tx: Sql, rows: DbRow[]): Promise<void> {
+  const linked = await linkedMenus(tx);
+  const total: Qtys = {};
+  for (const r of rows) {
+    const usage = stockUsage(parseJson(r.cafe_items), parseJson(r.food_items), parseJson(r.item_options), linked);
+    for (const [name, qty] of Object.entries(usage)) total[name] = (total[name] ?? 0) + qty;
+  }
+  await adjustStock(tx, total);
+}
+
+// ── 주문 ─────────────────────────────────────────────────────
+
+/** 진행 중인 주문. includeFinishedToday면 오늘 수령 완료된 주문도 포함한다. */
+export async function getOrders(includeFinishedToday = false): Promise<Order[]> {
+  const db = await getDb();
+  const today = kstDate(Date.now());
+  const rows = await db<DbRow[]>`
+    SELECT ${orderColumns(db)} FROM kiosk.orders
+    WHERE NOT cancelled AND (
+      cafe_status IN ('preparing', 'ready') OR food_status IN ('preparing', 'ready')
+      ${includeFinishedToday ? db`OR ${kstDateSql(db)} = ${today}` : db``})
+    ORDER BY id`;
+  return rows.map(toOrder);
+}
+
+export async function createOrder(
+  cafeItems: Qtys,
+  foodItems: Qtys,
+  itemOptions: ItemOptions = {},
+  paymentMethod: 'cash' | 'transfer' = 'cash'
+): Promise<Order> {
+  return withWriteLock(async tx => {
+    const usage = stockUsage(cafeItems, foodItems, itemOptions, await linkedMenus(tx));
+    const menus = await tx<{ name: string; price: number; stock: number | null }[]>`
+      SELECT name, price, stock FROM kiosk.menu_items ORDER BY id DESC`;
+    const byName = new Map(menus.map(m => [m.name, m]));
+
+    for (const [name, qty] of Object.entries(usage)) {
+      const stock = byName.get(name)?.stock ?? null;
+      if (stock !== null && stock < qty) throw new Error(`sold_out:${name}`);
     }
-  })();
+    await adjustStock(tx, Object.fromEntries(Object.entries(usage).map(([n, q]) => [n, -q])));
+
+    // 주문 시점 가격 스냅샷 — 이후 메뉴 이름/가격 변경이 기존 통계에 영향 없도록
+    const prices = Object.fromEntries(Object.keys(usage).map(n => [n, byName.get(n)?.price ?? 0]));
+    const hasCafe = Object.keys(cafeItems).length > 0;
+    const hasFood = Object.keys(foodItems).length > 0;
+    const [{ id }] = await tx<{ id: number }[]>`
+      INSERT INTO kiosk.orders
+        (id, cafe_items, food_items, item_options, item_prices, cafe_status, food_status, payment_method, created_at)
+      SELECT COALESCE(MAX(id), 0) + 1,
+        ${JSON.stringify(cafeItems)}, ${JSON.stringify(foodItems)}, ${JSON.stringify(itemOptions)}, ${JSON.stringify(prices)},
+        ${hasCafe ? 'preparing' : 'none'}, ${hasFood ? 'preparing' : 'none'}, ${paymentMethod}, ${Date.now()}::bigint
+      FROM kiosk.orders
+      RETURNING id`;
+    await reassignSlots(tx);
+    const [row] = await tx<DbRow[]>`SELECT ${orderColumns(tx)} FROM kiosk.orders WHERE id = ${id}`;
+    return toOrder(row);
+  });
 }
 
-export function getAvailableDates(): string[] {
-  return (db.prepare(
-    "SELECT DISTINCT date(created_at/1000, 'unixepoch', '+9 hours') as d FROM orders WHERE cancelled = 0 ORDER BY d DESC"
-  ).all() as { d: string }[]).map(r => r.d);
+const ACTIONS: Record<string, { column: 'cafe_status' | 'food_status'; from: Status; to: Status }> = {
+  'cafe-ready':  { column: 'cafe_status', from: 'preparing', to: 'ready' },
+  'food-ready':  { column: 'food_status', from: 'preparing', to: 'ready' },
+  'cafe-pickup': { column: 'cafe_status', from: 'ready',     to: 'picked' },
+  'food-pickup': { column: 'food_status', from: 'ready',     to: 'picked' },
+};
+
+export async function updateOrder(id: number, action: string): Promise<void> {
+  const a = ACTIONS[action];
+  if (!a) return;
+  await withWriteLock(async tx => {
+    const res = await tx`
+      UPDATE kiosk.orders SET ${tx(a.column)} = ${a.to}
+      WHERE id = ${id} AND NOT cancelled AND ${tx(a.column)} = ${a.from}`;
+    if (res.count > 0) await reassignSlots(tx);
+  });
 }
 
-export function getStats(date?: string) {
-  const sql = date
-    ? "SELECT cafe_items, food_items, item_options, item_prices FROM orders WHERE cancelled = 0 AND date(created_at/1000, 'unixepoch', '+9 hours') = ?"
-    : 'SELECT cafe_items, food_items, item_options, item_prices FROM orders WHERE cancelled = 0';
-  const rows = (date ? db.prepare(sql).all(date) : db.prepare(sql).all()) as Array<{
-    cafe_items: string; food_items: string; item_options: string; item_prices: string;
-  }>;
+export async function editOrder(id: number, cafeItems: Qtys, foodItems: Qtys, itemOptions: ItemOptions): Promise<boolean> {
+  return withWriteLock(async tx => {
+    const [row] = await tx<DbRow[]>`SELECT * FROM kiosk.orders WHERE id = ${id} AND NOT cancelled`;
+    if (!row) return false;
+
+    const linked = await linkedMenus(tx);
+    const before = stockUsage(parseJson(row.cafe_items), parseJson(row.food_items), parseJson(row.item_options), linked);
+    const after = stockUsage(cafeItems, foodItems, itemOptions, linked);
+    const delta: Qtys = {};
+    for (const n of new Set([...Object.keys(before), ...Object.keys(after)])) delta[n] = (before[n] ?? 0) - (after[n] ?? 0);
+    await adjustStock(tx, delta);
+
+    const prices = parseJson<Qtys>(row.item_prices);
+    const current = await currentPrices(tx);
+    for (const n of [...Object.keys(cafeItems), ...Object.keys(foodItems)].map(baseName)) {
+      if (!(n in prices)) prices[n] = current.get(n) ?? 0;
+    }
+    await tx`
+      UPDATE kiosk.orders SET
+        cafe_items = ${JSON.stringify(cafeItems)}, food_items = ${JSON.stringify(foodItems)},
+        item_options = ${JSON.stringify(itemOptions)}, item_prices = ${JSON.stringify(prices)}
+      WHERE id = ${id}`;
+    return true;
+  });
+}
+
+export async function cancelOrder(id: number): Promise<boolean> {
+  return withWriteLock(async tx => {
+    const rows = await tx<DbRow[]>`
+      UPDATE kiosk.orders
+      SET cancelled = TRUE, cafe_slot = NULL, food_slot = NULL, cafe_pickup_slot = NULL, food_pickup_slot = NULL
+      WHERE id = ${id} AND NOT cancelled RETURNING *`;
+    if (rows.length === 0) return false;
+    await restoreStock(tx, rows);
+    await reassignSlots(tx);
+    return true;
+  });
+}
+
+/** 주문을 삭제하고 재고를 되돌린다. date가 없으면 전체 주문을 삭제한다. */
+export async function resetOrders(date?: string): Promise<void> {
+  await withWriteLock(async tx => {
+    await restoreStock(tx, await selectOrders(tx, { date }));
+    await tx`DELETE FROM kiosk.orders WHERE TRUE ${date ? tx`AND ${kstDateSql(tx)} = ${date}` : tx``}`;
+    await reassignSlots(tx);
+  });
+}
+
+// ── 메뉴 ─────────────────────────────────────────────────────
+
+export async function getMenuItems(): Promise<MenuItem[]> {
+  const db = await getDb();
+  const [items, groups, options] = await Promise.all([
+    db<{ id: number; name: string; type: 'cafe' | 'food'; price: number; sort_order: number; stock: number | null }[]>`
+      SELECT * FROM kiosk.menu_items ORDER BY type, sort_order, id`,
+    db<{ id: number; menu_item_id: number; name: string; required: boolean; max_qty: number }[]>`
+      SELECT * FROM kiosk.option_groups ORDER BY sort_order, id`,
+    db<{ id: number; group_id: number; name: string; price: number; linked_menu_item_id: number | null }[]>`
+      SELECT * FROM kiosk.option_items ORDER BY sort_order, id`,
+  ]);
+  return items.map(m => ({
+    id: m.id, name: m.name, type: m.type, price: m.price, sortOrder: m.sort_order, stock: m.stock,
+    optionGroups: groups.filter(g => g.menu_item_id === m.id).map(g => ({
+      id: g.id, name: g.name, required: g.required, maxQty: g.max_qty,
+      options: options.filter(o => o.group_id === g.id)
+        .map(o => ({ id: o.id, name: o.name, price: o.price, linkedMenuItemId: o.linked_menu_item_id })),
+    })),
+  }));
+}
+
+export async function addMenuItem(name: string, type: 'cafe' | 'food', price: number, stock: number | null = null): Promise<MenuItem> {
+  return withWriteLock(async tx => {
+    const [m] = await tx<{ id: number; sort_order: number }[]>`
+      INSERT INTO kiosk.menu_items (name, type, price, stock, sort_order)
+      SELECT ${name}, ${type}, ${price}::int, ${stock}::int, COALESCE(MAX(sort_order), 0) + 1
+      FROM kiosk.menu_items WHERE type = ${type}
+      RETURNING id, sort_order`;
+    return { id: m.id, name, type, price, sortOrder: m.sort_order, stock, optionGroups: [] };
+  });
+}
+
+export async function setMenuStock(id: number, stock: number | null): Promise<void> {
+  await withWriteLock(tx => tx`UPDATE kiosk.menu_items SET stock = ${stock}::int WHERE id = ${id}`);
+}
+
+export async function saveMenuOptions(
+  menuItemId: number,
+  groups: Array<{ name: string; required: boolean; maxQty?: number; options: Array<{ name: string; price: number; linkedMenuItemId?: number | null }> }>
+): Promise<void> {
+  await withWriteLock(async tx => {
+    await tx`DELETE FROM kiosk.option_groups WHERE menu_item_id = ${menuItemId}`;
+    for (const [gi, g] of groups.entries()) {
+      const [{ id }] = await tx<{ id: number }[]>`
+        INSERT INTO kiosk.option_groups (menu_item_id, name, required, max_qty, sort_order)
+        VALUES (${menuItemId}, ${g.name}, ${g.required}, ${g.maxQty ?? 1}, ${gi}) RETURNING id`;
+      for (const [oi, o] of g.options.entries()) {
+        await tx`
+          INSERT INTO kiosk.option_items (group_id, name, price, sort_order, linked_menu_item_id)
+          VALUES (${id}, ${o.name}, ${o.price}, ${oi}, ${o.linkedMenuItemId ?? null})`;
+      }
+    }
+  });
+}
+
+/** 가격 기록이 없는 주문에 주어진 가격을 채운다 (이미 기록된 가격은 바꾸지 않음). */
+async function fillMissingPrices(tx: Sql, rows: DbRow[], prices: Qtys): Promise<void> {
+  for (const r of rows) {
+    const existing = parseJson<Qtys>(r.item_prices);
+    const names = Object.keys({ ...parseJson<Qtys>(r.cafe_items), ...parseJson<Qtys>(r.food_items) }).map(baseName);
+    const missing = names.filter(n => n in prices && !(n in existing));
+    if (missing.length === 0) continue;
+    for (const n of missing) existing[n] = prices[n];
+    await tx`UPDATE kiosk.orders SET item_prices = ${JSON.stringify(existing)} WHERE id = ${r.id}`;
+  }
+}
+
+export async function updateMenuItem(id: number, data: { name?: string; price?: number }): Promise<void> {
+  await withWriteLock(async tx => {
+    const [item] = await tx<{ name: string; price: number }[]>`SELECT name, price FROM kiosk.menu_items WHERE id = ${id}`;
+    if (!item) return;
+    if (data.price !== undefined) {
+      await fillMissingPrices(tx, await selectOrders(tx, { includeCancelled: true }), { [item.name]: item.price });
+      await tx`UPDATE kiosk.menu_items SET price = ${data.price} WHERE id = ${id}`;
+    }
+    if (data.name !== undefined) await tx`UPDATE kiosk.menu_items SET name = ${data.name} WHERE id = ${id}`;
+  });
+}
+
+export async function moveMenuItem(id: number, direction: 'up' | 'down'): Promise<void> {
+  await withWriteLock(async tx => {
+    const [item] = await tx<{ type: string; sort_order: number }[]>`SELECT type, sort_order FROM kiosk.menu_items WHERE id = ${id}`;
+    if (!item) return;
+    const [neighbor] = await tx<{ id: number; sort_order: number }[]>`
+      SELECT id, sort_order FROM kiosk.menu_items
+      WHERE type = ${item.type} AND ${direction === 'up'
+        ? tx`sort_order < ${item.sort_order} ORDER BY sort_order DESC`
+        : tx`sort_order > ${item.sort_order} ORDER BY sort_order ASC`}
+      LIMIT 1`;
+    if (!neighbor) return;
+    await tx`UPDATE kiosk.menu_items SET sort_order = ${neighbor.sort_order} WHERE id = ${id}`;
+    await tx`UPDATE kiosk.menu_items SET sort_order = ${item.sort_order} WHERE id = ${neighbor.id}`;
+  });
+}
+
+export async function deleteMenuItem(id: number): Promise<void> {
+  await withWriteLock(async tx => {
+    const [item] = await tx<{ name: string; price: number }[]>`SELECT name, price FROM kiosk.menu_items WHERE id = ${id}`;
+    if (!item) return;
+    // 삭제하면 현재 가격을 알 수 없게 되므로, 가격 기록이 없는 주문에 먼저 남긴다
+    await fillMissingPrices(tx, await selectOrders(tx, { includeCancelled: true }), { [item.name]: item.price });
+    await tx`DELETE FROM kiosk.menu_items WHERE id = ${id}`;
+  });
+}
+
+// ── 통계 / 내보내기 ──────────────────────────────────────────
+
+export async function getUnpricedItems(date?: string): Promise<{ name: string; currentPrice: number | null; orderCount: number }[]> {
+  const db = await getDb();
+  const rows = await selectOrders(db, { date });
+  const current = await currentPrices(db);
+  const count: Qtys = {};
+  for (const r of rows) {
+    const prices = parseJson<Qtys>(r.item_prices);
+    for (const n of Object.keys({ ...parseJson<Qtys>(r.cafe_items), ...parseJson<Qtys>(r.food_items) }).map(baseName)) {
+      if (!(n in prices) && !current.has(n)) count[n] = (count[n] ?? 0) + 1;
+    }
+  }
+  return Object.entries(count)
+    .map(([name, orderCount]) => ({ name, currentPrice: null, orderCount }))
+    .sort((a, b) => b.orderCount - a.orderCount);
+}
+
+export async function applyLegacyPrices(prices: Qtys, date?: string): Promise<void> {
+  await withWriteLock(async tx => fillMissingPrices(tx, await selectOrders(tx, { date }), prices));
+}
+
+export async function getAvailableDates(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db<{ d: string }[]>`
+    SELECT DISTINCT ${kstDateSql(db)} AS d FROM kiosk.orders WHERE NOT cancelled ORDER BY d DESC`;
+  return rows.map(r => r.d);
+}
+
+export async function getStats(date?: string) {
+  const db = await getDb();
+  const rows = await selectOrders(db, { date });
   // 현재 가격은 item_prices 없는 구형 주문의 fallback용
-  const fallbackPriceMap = new Map(
-    (db.prepare('SELECT name, price FROM menu_items').all() as { name: string; price: number }[]).map(m => [m.name, m.price])
-  );
+  const fallbackPriceMap = await currentPrices(db);
   const cafeItems: Record<string, number> = {};
   const foodItems: Record<string, number> = {};
   const optionItems: Record<string, number> = {};
@@ -734,16 +510,11 @@ export function getStats(date?: string) {
   return { totalOrders: rows.length, cafeItems, foodItems, optionItems, totalRevenue, itemRevenue };
 }
 
-export function getItemSummary(date?: string): { name: string; qty: number; subtotal: number; isOption: boolean }[] {
-  const sql = date
-    ? "SELECT cafe_items, food_items, item_options, item_prices FROM orders WHERE cancelled = 0 AND date(created_at/1000, 'unixepoch', '+9 hours') = ?"
-    : 'SELECT cafe_items, food_items, item_options, item_prices FROM orders WHERE cancelled = 0';
-  const rows = (date ? db.prepare(sql).all(date) : db.prepare(sql).all()) as Array<{
-    cafe_items: string; food_items: string; item_options: string; item_prices: string;
-  }>;
-  const fallback = new Map(
-    (db.prepare('SELECT name, price FROM menu_items').all() as { name: string; price: number }[]).map(m => [m.name, m.price])
-  );
+export async function getItemSummary(date?: string): Promise<{ name: string; qty: number; subtotal: number; isOption: boolean }[]> {
+  const db = await getDb();
+  const rows = await selectOrders(db, { date });
+  // 현재 가격은 item_prices 없는 구형 주문의 fallback용
+  const fallback = await currentPrices(db);
   const direct: Record<string, number> = {};
   const directRev: Record<string, number> = {};
   const options: Record<string, number> = {};
@@ -782,18 +553,14 @@ export function getItemSummary(date?: string): { name: string; qty: number; subt
   ];
 }
 
-export function getOrdersForExport(date?: string) {
-  const fallbackPriceMap = new Map(
-    (db.prepare('SELECT name, price FROM menu_items').all() as { name: string; price: number }[]).map(m => [m.name, m.price])
-  );
-  const sql = date
-    ? "SELECT * FROM orders WHERE date(created_at/1000, 'unixepoch', '+9 hours') = ? ORDER BY id"
-    : 'SELECT * FROM orders ORDER BY id';
-  const rows = (date ? db.prepare(sql).all(date) : db.prepare(sql).all()) as DbRow[];
+export async function getOrdersForExport(date?: string) {
+  const db = await getDb();
+  const fallbackPriceMap = await currentPrices(db);
+  const rows = await selectOrders(db, { date, includeCancelled: true });
 
   return rows.map(r => {
-    const d = new Date(r.created_at);
-    const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const d = new Date(r.created_at + KST_OFFSET); // 서버 시간대와 무관하게 한국 시간으로 표시
+    const dateStr = `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 
     const payment = r.payment_method === 'transfer' ? '계좌이체' : '현금';
     if (r.cancelled) return { id: r.id, date: dateStr, items: '취소', options: '', total: 0, payment };
@@ -832,122 +599,4 @@ export function getOrdersForExport(date?: string) {
 
     return { id: r.id, date: dateStr, items: itemsList, options: optionsStr, total, payment };
   });
-}
-
-function restoreStockFromItems(
-  cafeItems: Record<string, number>,
-  foodItems: Record<string, number>,
-  itemOptions: Record<string, unknown>,
-): void {
-  const qtys: Record<string, number> = {};
-  for (const [n, q] of Object.entries(cafeItems)) if (q > 0) { const b = baseName(n); qtys[b] = (qtys[b] ?? 0) + q; }
-  for (const [n, q] of Object.entries(foodItems)) if (q > 0) { const b = baseName(n); qtys[b] = (qtys[b] ?? 0) + q; }
-  for (const [name, qty] of Object.entries(qtys)) stmtRestoreStock.run(qty, name);
-
-  for (const [itemName, groupMap] of Object.entries(itemOptions)) {
-    if (!groupMap || typeof groupMap !== 'object' || Array.isArray(groupMap)) continue;
-    const parentQty = (cafeItems[itemName] ?? 0) + (foodItems[itemName] ?? 0);
-    if (parentQty <= 0) continue;
-    for (const optMap of Object.values(groupMap as Record<string, unknown>)) {
-      if (!optMap || typeof optMap !== 'object' || Array.isArray(optMap)) continue;
-      for (const [optName, optQty] of Object.entries(optMap as Record<string, number>)) {
-        if (optQty <= 0) continue;
-        const linked = stmtGetLinkedItem.get(optName) as { name: string } | undefined;
-        if (linked) stmtRestoreStock.run(parentQty * optQty, linked.name);
-      }
-    }
-  }
-}
-
-export function cancelOrder(id: number): boolean {
-  const order = state.orders.get(id);
-  if (!order) return false;
-
-  const { cafeSlot, foodSlot, cafePickupSlot, foodPickupSlot } = order;
-  if (cafeSlot)        state.cafeSlots[cafeSlot - 1]               = null;
-  if (foodSlot)        state.foodSlots[foodSlot - 1]               = null;
-  if (cafePickupSlot)  state.cafePickupSlots[cafePickupSlot - 1]   = null;
-  if (foodPickupSlot)  state.foodPickupSlots[foodPickupSlot - 1]   = null;
-
-  state.orders.delete(id);
-  db.transaction(() => {
-    stmtCancelOrder.run(id);
-    restoreStockFromItems(order.cafeItems, order.foodItems, order.itemOptions ?? {});
-  })();
-
-  // 빈 슬롯에 오버플로우 주문 배정
-  if (cafeSlot) {
-    const next = Array.from(state.orders.values()).filter(o => o.cafeStatus === 'preparing' && !o.cafeSlot).sort((a, b) => a.createdAt - b.createdAt)[0];
-    if (next) assignSlot(state.cafeSlots, next, 'cafeSlot');
-  }
-  if (foodSlot) {
-    const next = Array.from(state.orders.values()).filter(o => o.foodStatus === 'preparing' && !o.foodSlot).sort((a, b) => a.createdAt - b.createdAt)[0];
-    if (next) assignSlot(state.foodSlots, next, 'foodSlot');
-  }
-  if (cafePickupSlot) {
-    const next = Array.from(state.orders.values()).filter(o => (o.cafeStatus === 'preparing' || o.cafeStatus === 'ready') && !o.cafePickupSlot).sort((a, b) => a.createdAt - b.createdAt)[0];
-    if (next) assignSlot(state.cafePickupSlots, next, 'cafePickupSlot');
-  }
-  if (foodPickupSlot) {
-    const next = Array.from(state.orders.values()).filter(o => (o.foodStatus === 'preparing' || o.foodStatus === 'ready') && !o.foodPickupSlot).sort((a, b) => a.createdAt - b.createdAt)[0];
-    if (next) assignSlot(state.foodPickupSlots, next, 'foodPickupSlot');
-  }
-
-  broadcast();
-  return true;
-}
-
-export function resetOrdersByDate(date: string): void {
-  const rows = db.prepare(
-    "SELECT id, cafe_items, food_items, item_options FROM orders WHERE cancelled = 0 AND date(created_at/1000, 'unixepoch', '+9 hours') = ?"
-  ).all(date) as { id: number; cafe_items: string; food_items: string; item_options: string }[];
-  const allIds = (db.prepare(
-    "SELECT id FROM orders WHERE date(created_at/1000, 'unixepoch', '+9 hours') = ?"
-  ).all(date) as { id: number }[]).map(r => r.id);
-  if (allIds.length === 0) return;
-  db.transaction(() => {
-    for (const row of rows) {
-      let cafe: Record<string, number> = {};
-      let food: Record<string, number> = {};
-      let opts: Record<string, unknown> = {};
-      try { cafe = JSON.parse(row.cafe_items); } catch {}
-      try { food = JSON.parse(row.food_items); } catch {}
-      try { opts = JSON.parse(row.item_options || '{}'); } catch {}
-      restoreStockFromItems(cafe, food, opts);
-    }
-    db.prepare("DELETE FROM orders WHERE date(created_at/1000, 'unixepoch', '+9 hours') = ?").run(date);
-  })();
-  for (const id of allIds) state.orders.delete(id);
-  // 남은 주문 기준으로 슬롯 재배정 (전체 초기화 아님 — 다른 날짜 활성 주문 슬롯 보존)
-  const { cafe, food, cafePU, foodPU } = initSlots(state.orders);
-  state.cafeSlots       = cafe;
-  state.foodSlots       = food;
-  state.cafePickupSlots = cafePU;
-  state.foodPickupSlots = foodPU;
-  broadcast();
-}
-
-export function resetOrders(): void {
-  const rows = db.prepare(
-    'SELECT cafe_items, food_items, item_options FROM orders WHERE cancelled = 0'
-  ).all() as { cafe_items: string; food_items: string; item_options: string }[];
-  db.transaction(() => {
-    for (const row of rows) {
-      let cafe: Record<string, number> = {};
-      let food: Record<string, number> = {};
-      let opts: Record<string, unknown> = {};
-      try { cafe = JSON.parse(row.cafe_items); } catch {}
-      try { food = JSON.parse(row.food_items); } catch {}
-      try { opts = JSON.parse(row.item_options || '{}'); } catch {}
-      restoreStockFromItems(cafe, food, opts);
-    }
-    db.prepare('DELETE FROM orders').run();
-  })();
-  state.orders.clear();
-  state.nextId = 1;
-  state.cafeSlots        = Array(10).fill(null);
-  state.foodSlots        = Array(10).fill(null);
-  state.cafePickupSlots  = Array(10).fill(null);
-  state.foodPickupSlots  = Array(10).fill(null);
-  broadcast();
 }

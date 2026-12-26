@@ -12,6 +12,6 @@ export async function POST(
   if (!VALID.has(action)) {
     return NextResponse.json({ error: 'invalid action' }, { status: 400 });
   }
-  updateOrder(Number(id), action);
+  await updateOrder(Number(id), action);
   return NextResponse.json({ ok: true });
 }

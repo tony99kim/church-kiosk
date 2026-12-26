@@ -2,64 +2,94 @@
 import { useState, useEffect } from 'react';
 import type { Order } from './store';
 
-function safeParse(data: string): Order[] | null {
-  try { return JSON.parse(data); } catch { return null; }
+const MINUTE = 60_000;
+
+// 주문이 오가는 동안은 2초마다, 한동안 변화가 없으면 천천히 확인한다.
+// (켜 둔 채 잊은 화면이 Vercel 무료 사용량을 소진하지 않도록)
+function pollDelay(idleMs: number): number {
+  if (idleMs < 30 * MINUTE) return 2_000;
+  if (idleMs < 180 * MINUTE) return 5_000;
+  return 30_000;
 }
 
-export function useOrders(): Order[] {
+const REFRESH_EVENT = 'kiosk:refresh-orders';
+
+/** 주문 목록을 바꾼 직후 이 화면을 바로 갱신한다. */
+export function refreshOrders() {
+  window.dispatchEvent(new Event(REFRESH_EVENT));
+}
+
+/** 준비완료·수령 버튼 처리. 실패하면 알리고, 성공하면 화면을 바로 갱신한다. */
+export async function postOrderAction(orderId: number, action: string) {
+  try {
+    const res = await fetch(`/api/orders/${orderId}/${action}`, { method: 'POST' });
+    if (!res.ok) throw new Error(String(res.status));
+  } catch {
+    alert(`${orderId}번 주문 처리에 실패했습니다. 인터넷 연결을 확인하고 다시 눌러주세요.`);
+  }
+  refreshOrders();
+}
+
+export function useOrders({ includeFinishedToday = false } = {}): Order[] {
   const [orders, setOrders] = useState<Order[]>([]);
 
   useEffect(() => {
-    if (typeof SharedWorker === 'undefined') {
-      let es: EventSource;
-      let dead = false;
+    const url = includeFinishedToday ? '/api/orders?finished=today' : '/api/orders';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let current: AbortController | undefined;
+    let last = '';
+    let lastActivity = Date.now();
+    let stopped = false;
 
-      const connect = () => {
-        if (dead) return;
-        es = new EventSource('/api/events');
-        es.onmessage = (e) => { const o = safeParse(e.data); if (o) setOrders(o); };
-        es.onerror = () => { es.close(); if (!dead) setTimeout(connect, 2000); };
-      };
-      connect();
-      return () => { dead = true; es?.close(); };
-    }
-
-    let dead = false;
-    let es: EventSource | undefined;
-
-    const connectDirect = () => {
-      if (dead) return;
-      es = new EventSource('/api/events');
-      es.onmessage = (e) => { const o = safeParse(e.data); if (o) setOrders(o); };
-      es.onerror = () => { es?.close(); if (!dead) setTimeout(connectDirect, 2000); };
+    const poll = async () => {
+      clearTimeout(timer);
+      current?.abort(); // 먼저 보낸 요청이 늦게 도착해 새 상태를 덮어쓰지 않도록
+      const mine = (current = new AbortController());
+      const timeout = setTimeout(() => mine.abort(), 10_000);
+      try {
+        const res = await fetch(url, { signal: mine.signal, cache: 'no-store' });
+        if (res.ok) {
+          const text = await res.text();
+          if (text !== last) {
+            const next = JSON.parse(text) as Order[];
+            last = text;
+            lastActivity = Date.now();
+            setOrders(next);
+          }
+        }
+      } catch {
+        // 연결이 끊기면 다음 차례에 다시 시도
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (stopped || mine !== current || document.hidden) return;
+      timer = setTimeout(poll, pollDelay(Date.now() - lastActivity));
     };
 
-    let worker: SharedWorker;
-    try {
-      worker = new SharedWorker('/sse-worker.js');
-      worker.onerror = () => {
-        // SharedWorker 실패 시 (Safari 등) 직접 EventSource로 폴백
-        connectDirect();
-      };
-      worker.port.onmessage = (e) => { const o = safeParse(e.data); if (o) setOrders(o); };
-      worker.port.start();
-    } catch {
-      connectDirect();
-    }
+    const wake = () => {
+      if (document.hidden) { clearTimeout(timer); return; }
+      lastActivity = Date.now();
+      poll();
+    };
+    const touch = () => {
+      // 천천히 확인하던 화면을 누르면 바로 빠른 확인으로 돌아온다
+      if (Date.now() - lastActivity >= 30 * MINUTE) wake();
+      else lastActivity = Date.now();
+    };
 
+    poll();
+    window.addEventListener(REFRESH_EVENT, wake);
+    window.addEventListener('pointerdown', touch);
+    document.addEventListener('visibilitychange', wake);
     return () => {
-      dead = true;
-      es?.close();
-      worker?.port.close();
+      stopped = true;
+      clearTimeout(timer);
+      current?.abort();
+      window.removeEventListener(REFRESH_EVENT, wake);
+      window.removeEventListener('pointerdown', touch);
+      document.removeEventListener('visibilitychange', wake);
     };
-  }, []);
+  }, [includeFinishedToday]);
 
   return orders;
-}
-
-export function formatItems(items: Record<string, number>): string {
-  return Object.entries(items)
-    .filter(([, n]) => n > 0)
-    .map(([name, n]) => (n > 1 ? `${name} ×${n}` : name))
-    .join(' / ');
 }
