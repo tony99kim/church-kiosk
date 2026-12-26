@@ -52,10 +52,10 @@ function Items({ order, kind, onFill, left }: { order: Order; kind: Kind; onFill
   );
 }
 
-type CardProps = { kind: Kind; mode: Mode; order: Order; slot?: number; onPickup: (order: Order) => void };
+type CardProps = { kind: Kind; mode: Mode; order: Order; slot?: number; compact?: boolean; onPickup: (order: Order) => void };
 
 /** slot이 있으면 자리 카드, 없으면 자리가 날 때까지 기다리는 줄 */
-function OrderCard({ kind, mode, order, slot, onPickup }: CardProps) {
+function OrderCard({ kind, mode, order, slot, compact, onPickup }: CardProps) {
   const theme = THEME[kind];
   const isReady = (kind === 'cafe' ? order.cafeStatus : order.foodStatus) === 'ready';
   // 수령대에서는 지금 건네야 할 주문이 가장 눈에 띄어야 한다
@@ -69,7 +69,7 @@ function OrderCard({ kind, mode, order, slot, onPickup }: CardProps) {
       ↩ 되돌리기
     </button>
   );
-  const size = slot ? 'w-full py-3' : 'shrink-0 px-6 py-3';
+  const size = slot ? `w-full ${compact ? 'py-2' : 'py-3'}` : 'shrink-0 px-6 py-3';
   const action = mode === 'prep'
     ? isReady
       ? <p className={`${size} text-center text-base font-semibold ${theme.number}`}>수령 대기 중</p>
@@ -90,13 +90,13 @@ function OrderCard({ kind, mode, order, slot, onPickup }: CardProps) {
   }
 
   return (
-    <div className={`flex min-h-52 flex-col rounded-2xl border p-3 ${box}`}>
+    <div className={`flex flex-col rounded-2xl border p-3 ${compact ? 'min-h-40 pb-2' : 'min-h-52'} ${box}`}>
       <div className={`flex items-center justify-between text-sm font-medium ${onFill ? 'text-white/85' : 'text-sub'}`}>
         <span>{MODE_NAME[mode]} {slot}</span>
         {undo}
       </div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 py-3">
-        <span className={`text-6xl leading-none font-extrabold tracking-tight tabular-nums ${number}`}>{order.number}</span>
+      <div className={`flex flex-1 flex-col items-center justify-center ${compact ? 'gap-1 pt-1 pb-2' : 'gap-2 py-3'}`}>
+        <span className={`${compact ? 'text-5xl' : 'text-6xl'} leading-none font-extrabold tracking-tight tabular-nums ${number}`}>{order.number}</span>
         <Items order={order} kind={kind} onFill={onFill} />
       </div>
       {action}
@@ -117,6 +117,7 @@ export default function StationBoard({ kind, mode }: { kind: Kind; mode: Mode })
 
   const active = orders.filter(o => status(o) === 'preparing' || status(o) === 'ready');
   const overflow = active.filter(o => !slotOf(o));
+  const compact = overflow.length > 0; // 대기 줄이 스크롤 없이 보이도록 칸을 줄인다
   const count = mode === 'prep' ? active.filter(o => status(o) === 'preparing').length : active.length;
 
   return (
@@ -128,16 +129,16 @@ export default function StationBoard({ kind, mode }: { kind: Kind; mode: Mode })
       </header>
 
       <div className="flex-1 overflow-y-auto p-4">
-        <div className="grid min-h-full grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 ${compact ? '' : 'min-h-full'}`}>
           {Array.from({ length: SLOT_COUNT }, (_, i) => i + 1).map(slot => {
             const order = active.find(o => slotOf(o) === slot);
             return order
-              ? <OrderCard key={slot} kind={kind} mode={mode} order={order} slot={slot} onPickup={pickup} />
-              : <div key={slot} className="min-h-52 rounded-2xl border border-dashed border-line p-3 text-sm font-medium text-sub">{MODE_NAME[mode]} {slot}</div>;
+              ? <OrderCard key={slot} kind={kind} mode={mode} order={order} slot={slot} compact={compact} onPickup={pickup} />
+              : <div key={slot} className={`${compact ? 'min-h-40' : 'min-h-52'} rounded-2xl border border-dashed border-line p-3 text-sm font-medium text-sub`}>{MODE_NAME[mode]} {slot}</div>;
           })}
         </div>
         {overflow.length > 0 && (
-          <div className="mt-6 space-y-2">
+          <div className="mt-4 space-y-2">
             <h2 className="px-1 text-lg font-bold text-danger">{MODE_NAME[mode]} 대기 중</h2>
             {overflow.map(o => <OrderCard key={o.id} kind={kind} mode={mode} order={o} onPickup={pickup} />)}
           </div>
