@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import { useOrders, refreshOrders } from '@/lib/useOrders';
+import { postOrderAction, refreshOrders, useOrders } from '@/lib/useOrders';
 import type { MenuItem, Order } from '@/lib/store';
 
 interface Stats { totalOrders: number; totalRevenue: number; paymentRevenue: { cash: number; transfer: number }; cafeItems: Record<string, number>; foodItems: Record<string, number>; optionItems: Record<string, number>; itemRevenue: Record<string, number>; }
@@ -212,6 +212,12 @@ export default function AdminPage() {
       body: JSON.stringify({ move: direction }),
     });
     loadMenus();
+  };
+
+  // 수령완료를 되돌린다. 음료와 음식이 모두 있으면 둘 다 수령 대기로 돌아간다.
+  const undoPickup = async (order: Order) => {
+    if (order.cafeStatus === 'picked') await postOrderAction(order, 'cafe-unpickup');
+    if (order.foodStatus === 'picked') await postOrderAction(order, 'food-unpickup');
   };
 
   const cancelOrder = async (order: Order) => {
@@ -473,7 +479,7 @@ export default function AdminPage() {
             <div className="mt-4">
               <button onClick={() => setShowPicked(o => !o)}
                 className="w-full flex items-center justify-between px-4 py-3 bg-slate-100 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-200">
-                <span>완료된 주문 ({pickedOrders.length}건) — 잘못 수령 시 여기서 취소</span>
+                <span>완료된 주문 ({pickedOrders.length}건) — 잘못 눌렀으면 여기서 되돌리기</span>
                 <span>{showPicked ? '▲' : '▼'}</span>
               </button>
               {showPicked && (
@@ -486,10 +492,16 @@ export default function AdminPage() {
                       <div key={order.id} className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 opacity-70">
                         <div className="flex items-center justify-between mb-2">
                           <span className="text-xl font-black text-slate-500">#{order.number} <span className="text-xs font-normal text-slate-400">수령완료</span></span>
-                          <button onClick={() => cancelOrder(order)}
-                            className="text-xs bg-red-50 text-red-500 border border-red-200 px-3 py-1.5 rounded-lg font-bold hover:bg-red-100">
-                            통계 제외
-                          </button>
+                          <div className="flex gap-2">
+                            <button onClick={() => undoPickup(order)}
+                              className="text-xs bg-blue-50 text-blue-500 border border-blue-200 px-3 py-1.5 rounded-lg font-bold hover:bg-blue-100">
+                              ↩ 수령 되돌리기
+                            </button>
+                            <button onClick={() => cancelOrder(order)}
+                              className="text-xs bg-red-50 text-red-500 border border-red-200 px-3 py-1.5 rounded-lg font-bold hover:bg-red-100">
+                              통계 제외
+                            </button>
+                          </div>
                         </div>
                         <div className="space-y-1">
                           {cafeList && <p className="text-sm text-slate-600">☕ {cafeList}</p>}

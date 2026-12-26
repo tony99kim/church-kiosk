@@ -1,5 +1,6 @@
 'use client';
-import { useOrders, postOrderAction } from '@/lib/useOrders';
+import { useOrders } from '@/lib/useOrders';
+import { usePickupUndo } from '../PickupUndo';
 import type { Order } from '@/lib/store';
 
 function formatOptions(opts: unknown): string | null {
@@ -15,8 +16,9 @@ function formatOptions(opts: unknown): string | null {
   return parts.length ? parts.join(' / ') : null;
 }
 
-function SlotCard({ slot, order }: { slot: number; order?: Order }) {
-  const pickup = () => order && postOrderAction(order, 'food-pickup');
+type Pickup = (order: Order) => void;
+
+function SlotCard({ slot, order, onPickup }: { slot: number; order?: Order; onPickup: Pickup }) {
   const isReady = order?.foodStatus === 'ready';
 
   const items = order
@@ -47,7 +49,7 @@ function SlotCard({ slot, order }: { slot: number; order?: Order }) {
             ))}
           </div>
           {isReady ? (
-            <button onClick={pickup} className="mx-2 mb-2.5 py-2.5 rounded-xl bg-blue-500 text-white text-base font-bold active:bg-blue-600">
+            <button onClick={() => onPickup(order)} className="mx-2 mb-2.5 py-2.5 rounded-xl bg-blue-500 text-white text-base font-bold active:bg-blue-600">
               수령완료
             </button>
           ) : (
@@ -63,9 +65,8 @@ function SlotCard({ slot, order }: { slot: number; order?: Order }) {
   );
 }
 
-function OverflowCard({ order }: { order: Order }) {
+function OverflowCard({ order, onPickup }: { order: Order; onPickup: Pickup }) {
   const isReady = order.foodStatus === 'ready';
-  const onPickup = () => postOrderAction(order, 'food-pickup');
 
   const items = Object.entries(order.foodItems).filter(([, n]) => n > 0)
     .map(([name, n]) => n > 1 ? `${name} ×${n}` : name).join(' / ');
@@ -81,7 +82,7 @@ function OverflowCard({ order }: { order: Order }) {
         {optLines.map((s, i) => <p key={i} className="text-sm font-bold bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full truncate mt-0.5">{s}</p>)}
       </div>
       {isReady ? (
-        <button onClick={onPickup} className="shrink-0 px-5 py-2.5 rounded-xl bg-blue-500 text-white text-base font-bold active:bg-blue-600">
+        <button onClick={() => onPickup(order)} className="shrink-0 px-5 py-2.5 rounded-xl bg-blue-500 text-white text-base font-bold active:bg-blue-600">
           수령완료
         </button>
       ) : (
@@ -95,6 +96,7 @@ function OverflowCard({ order }: { order: Order }) {
 
 export default function FoodPickupPage() {
   const orders = useOrders();
+  const { pickup, undoBar } = usePickupUndo('food');
   const active = orders.filter(o => o.foodStatus === 'preparing' || o.foodStatus === 'ready');
   const overflow = active.filter(o => !o.foodPickupSlot);
   const slots = Array.from({ length: 10 }, (_, i) => ({ slot: i + 1, order: active.find(o => o.foodPickupSlot === i + 1) }));
@@ -109,15 +111,16 @@ export default function FoodPickupPage() {
 
       <div className="flex-1 overflow-y-auto p-3">
         <div className="grid grid-cols-5 gap-3">
-          {slots.map(({ slot, order }) => <SlotCard key={slot} slot={slot} order={order} />)}
+          {slots.map(({ slot, order }) => <SlotCard key={slot} slot={slot} order={order} onPickup={pickup} />)}
         </div>
         {overflow.length > 0 && (
           <div className="mt-4 space-y-2">
             <p className="text-base font-bold text-red-600 px-1">수령대 대기 중</p>
-            {overflow.map(o => <OverflowCard key={o.id} order={o} />)}
+            {overflow.map(o => <OverflowCard key={o.id} order={o} onPickup={pickup} />)}
           </div>
         )}
       </div>
+      {undoBar}
     </div>
   );
 }

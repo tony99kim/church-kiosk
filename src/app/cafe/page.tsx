@@ -36,7 +36,13 @@ function SlotCard({ slot, order }: { slot: number; order?: Order }) {
         order ? (isReady ? 'text-blue-500' : 'text-amber-500') : 'text-gray-300'
       }`}>
         <span className="text-sm font-bold">준비대 {slot}</span>
-        {order && <span className="text-sm text-gray-400 font-bold">#{order.number}</span>}
+        {order && (isReady ? (
+          <button onClick={() => postOrderAction(order, 'cafe-unready')} className="-my-1 px-3 py-1.5 rounded-lg border border-blue-300 bg-white text-blue-600 text-sm font-bold active:bg-blue-100">
+            ↩ 되돌리기
+          </button>
+        ) : (
+          <span className="text-sm text-gray-400 font-bold">#{order.number}</span>
+        ))}
       </div>
 
       {order ? (
@@ -83,9 +89,14 @@ function OverflowCard({ order }: { order: Order }) {
         {optLines.map((s, i) => <p key={i} className="text-sm font-bold bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full truncate mt-0.5">{s}</p>)}
       </div>
       {isReady ? (
-        <span className="shrink-0 px-5 py-2.5 rounded-xl bg-blue-100 text-blue-500 text-base font-bold">
-          수령 대기 중
-        </span>
+        <>
+          <button onClick={() => postOrderAction(order, 'cafe-unready')} className="shrink-0 px-4 py-2.5 rounded-xl border border-blue-300 bg-white text-blue-600 text-base font-bold active:bg-blue-100">
+            ↩ 되돌리기
+          </button>
+          <span className="shrink-0 px-5 py-2.5 rounded-xl bg-blue-100 text-blue-500 text-base font-bold">
+            수령 대기 중
+          </span>
+        </>
       ) : (
         <button onClick={onReady} className="shrink-0 px-5 py-2.5 rounded-xl bg-green-500 text-white text-base font-bold active:bg-green-600">
           준비완료

@@ -45,15 +45,18 @@ export function refreshOrders() {
   window.dispatchEvent(new Event(REFRESH_EVENT));
 }
 
-/** 준비완료·수령 버튼 처리. 실패하면 알리고, 성공하면 화면을 바로 갱신한다. */
-export async function postOrderAction(order: Order, action: string) {
+/** 준비완료·수령·되돌리기 버튼 처리. 화면을 바로 갱신하고, 실패하면 알린 뒤 false를 돌려준다. */
+export async function postOrderAction(order: Order, action: string): Promise<boolean> {
+  let ok = true;
   try {
     const res = await fetch(`/api/orders/${order.id}/${action}`, { method: 'POST' });
     if (!res.ok) throw new Error(String(res.status));
   } catch {
+    ok = false;
     alert(`${order.number}번 주문 처리에 실패했습니다. 인터넷 연결을 확인하고 다시 눌러주세요.`);
   }
   refreshOrders();
+  return ok;
 }
 
 export function useOrders({ includeFinishedToday = false } = {}): Order[] {

@@ -281,11 +281,16 @@ export async function createOrder(
   });
 }
 
-const ACTIONS: Record<string, { column: 'cafe_status' | 'food_status'; from: Status; to: Status }> = {
+export const ACTIONS: Record<string, { column: 'cafe_status' | 'food_status'; from: Status; to: Status }> = {
   'cafe-ready':  { column: 'cafe_status', from: 'preparing', to: 'ready' },
   'food-ready':  { column: 'food_status', from: 'preparing', to: 'ready' },
   'cafe-pickup': { column: 'cafe_status', from: 'ready',     to: 'picked' },
   'food-pickup': { column: 'food_status', from: 'ready',     to: 'picked' },
+  // 잘못 눌렀을 때 되돌리기
+  'cafe-unready':  { column: 'cafe_status', from: 'ready',  to: 'preparing' },
+  'food-unready':  { column: 'food_status', from: 'ready',  to: 'preparing' },
+  'cafe-unpickup': { column: 'cafe_status', from: 'picked', to: 'ready' },
+  'food-unpickup': { column: 'food_status', from: 'picked', to: 'ready' },
 };
 
 export async function updateOrder(id: number, action: string): Promise<void> {
