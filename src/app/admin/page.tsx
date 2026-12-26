@@ -296,10 +296,10 @@ export default function AdminPage() {
       <div className="flex border-b border-line bg-white">
         {(['menu', 'orders', 'stats'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
-            className={`flex-1 py-4 text-base font-bold transition-colors relative ${tab === t ? 'border-b-4 border-accent text-ink' : 'text-sub hover:text-ink'}`}>
+            className={`flex-1 py-4 text-base font-bold transition-colors relative ${tab === t ? 'border-b-4 border-cafe text-ink' : 'text-sub hover:text-ink'}`}>
             {t === 'menu' ? '메뉴 관리' : t === 'orders' ? '주문 현황' : '판매 통계'}
             {t === 'orders' && activeOrders.length > 0 && (
-              <span className="absolute top-3 right-4 w-5 h-5 bg-accent text-white text-xs font-extrabold rounded-full flex items-center justify-center">{activeOrders.length}</span>
+              <span className="absolute top-3 right-4 w-5 h-5 bg-cafe text-white text-xs font-extrabold rounded-full flex items-center justify-center">{activeOrders.length}</span>
             )}
           </button>
         ))}
@@ -328,7 +328,7 @@ export default function AdminPage() {
                 placeholder="수량 (빈칸=무제한)" type="number" min="0"
                 className="w-36 border border-line rounded-xl px-4 py-3 text-base" />
               <button onClick={addMenu}
-                className="bg-accent text-white px-6 py-3 rounded-xl text-base font-bold hover:bg-accent-dark">
+                className="bg-cafe text-white px-6 py-3 rounded-xl text-base font-bold hover:bg-cafe-dark">
                 추가
               </button>
             </div>
@@ -355,9 +355,9 @@ export default function AdminPage() {
                                 onChange={e => setEditingField(f => f && { ...f, val: e.target.value })}
                                 onKeyDown={e => { if (e.key === 'Enter') saveField(); if (e.key === 'Escape') setEditingField(null); }}
                                 onBlur={saveField}
-                                className="border border-accent rounded-lg px-2 py-0.5 text-base font-medium w-36" />
+                                className="border border-cafe rounded-lg px-2 py-0.5 text-base font-medium w-36" />
                             ) : (
-                              <p className="text-base font-medium truncate cursor-pointer hover:text-accent-dark"
+                              <p className="text-base font-medium truncate cursor-pointer hover:text-cafe-dark"
                                 onClick={() => setEditingField({ id: item.id, field: 'name', val: item.name })}>{item.name}</p>
                             )}
                             {item.optionGroups.length > 0 && (
@@ -372,15 +372,15 @@ export default function AdminPage() {
                               onChange={e => setEditingField(f => f && { ...f, val: e.target.value })}
                               onKeyDown={e => { if (e.key === 'Enter') saveField(); if (e.key === 'Escape') setEditingField(null); }}
                               onBlur={saveField}
-                              className="border border-accent rounded-lg px-2 py-0.5 text-sm w-28 mt-0.5" />
+                              className="border border-cafe rounded-lg px-2 py-0.5 text-sm w-28 mt-0.5" />
                           ) : (
-                            <p className="text-sm text-sub cursor-pointer hover:text-accent-dark"
+                            <p className="text-sm text-sub cursor-pointer hover:text-cafe-dark"
                               onClick={() => setEditingField({ id: item.id, field: 'price', val: String(item.price) })}>
                               {item.price.toLocaleString('ko-KR')}원
                             </p>
                           )}
                         </div>
-                        <button onClick={() => openOptions(item)} className="text-sub hover:text-accent-dark text-lg px-1.5" title="옵션 편집">⚙</button>
+                        <button onClick={() => openOptions(item)} className="text-sub hover:text-cafe-dark text-lg px-1.5" title="옵션 편집">⚙</button>
                         <button onClick={() => deleteMenu(item.id)} className="text-sub hover:text-danger text-xl font-bold px-1">×</button>
                       </div>
                       {/* 재고 행 */}
@@ -393,8 +393,8 @@ export default function AdminPage() {
                               onKeyDown={e => { if (e.key === 'Enter') saveStock(item.id); if (e.key === 'Escape') setEditingStockId(null); }}
                               placeholder="수량 (빈칸=무제한)"
                               autoFocus
-                              className="w-36 border border-accent rounded-lg px-2 py-1 text-sm" />
-                            <button onClick={() => saveStock(item.id)} className="text-xs bg-accent text-white px-2 py-1 rounded-lg font-bold">저장</button>
+                              className="w-36 border border-cafe rounded-lg px-2 py-1 text-sm" />
+                            <button onClick={() => saveStock(item.id)} className="text-xs bg-cafe text-white px-2 py-1 rounded-lg font-bold">저장</button>
                             <button onClick={() => setEditingStockId(null)} className="text-xs text-sub px-1">취소</button>
                           </>
                         ) : (
@@ -402,7 +402,7 @@ export default function AdminPage() {
                             onClick={() => { setEditingStockId(item.id); setEditingStockVal(item.stock === null ? '' : String(item.stock)); }}
                             className={`text-xs px-2 py-0.5 rounded-full border font-medium ${
                               item.stock === null
-                                ? 'border-line text-sub hover:border-accent hover:text-accent-dark'
+                                ? 'border-line text-sub hover:border-cafe hover:text-cafe-dark'
                                 : item.stock === 0
                                   ? 'border-danger/40 text-danger hover:bg-danger-soft'
                                   : 'border-food/40 text-food hover:bg-food-soft'
@@ -542,7 +542,7 @@ export default function AdminPage() {
               <div className="bg-white rounded-2xl border border-line mb-4">
                 <div className="flex items-center gap-2 p-3">
                   <button onClick={() => setCalOpen(o => !o)}
-                    className="flex-1 flex items-center justify-between px-4 py-2.5 border border-line rounded-xl text-sm font-medium hover:border-accent transition-colors">
+                    className="flex-1 flex items-center justify-between px-4 py-2.5 border border-line rounded-xl text-sm font-medium hover:border-cafe transition-colors">
                     <span>{displayLabel}</span>
                     <span className="text-sub text-xs">{calOpen ? '▲' : '▼'}</span>
                   </button>
@@ -574,10 +574,10 @@ export default function AdminPage() {
                             onClick={() => pickDate(date)}
                             className={[
                               'py-1.5 rounded-lg text-xs font-bold transition-colors',
-                              isSelected ? 'bg-accent text-white' :
-                                hasData ? 'bg-accent-soft text-accent-dark hover:bg-soft' :
+                              isSelected ? 'bg-cafe text-white' :
+                                hasData ? 'bg-cafe-soft text-cafe-dark hover:bg-soft' :
                                 'text-sub cursor-default',
-                              isToday && !isSelected ? 'ring-1 ring-accent' : '',
+                              isToday && !isSelected ? 'ring-1 ring-cafe' : '',
                             ].join(' ')}>
                             {Number(date.split('-')[2])}
                           </button>
@@ -653,7 +653,7 @@ export default function AdminPage() {
                 </div>
               )}
               <div className="flex gap-3">
-                <button onClick={loadStats} className="flex-1 py-4 rounded-2xl bg-soft text-ink text-base font-bold hover:bg-line">새로고침</button>
+                <button onClick={loadStats} className="flex-1 py-4 rounded-2xl border border-line bg-white text-ink text-base font-bold hover:bg-soft">새로고침</button>
                 <a href={`/api/admin/export${selectedDate ? `?date=${selectedDate}` : ''}`} download className="flex-1 py-4 rounded-2xl bg-ink text-white text-base font-bold text-center hover:bg-black">CSV 내려받기</a>
                 <button onClick={() => resetOrders(selectedDate || undefined)} className="flex-1 py-4 rounded-2xl border border-danger/40 bg-white text-danger text-base font-bold hover:bg-danger-soft">{selectedDate ? '날짜 초기화' : '전체 초기화'}</button>
                 <button onClick={() => resetOrders()} className="flex-1 py-4 rounded-2xl bg-danger text-white text-base font-bold hover:opacity-90">전체 초기화</button>
@@ -694,7 +694,7 @@ export default function AdminPage() {
                           ))}
                         </div>
                         <button onClick={applyPrices}
-                          className="w-full py-3 rounded-xl bg-accent text-white text-sm font-bold hover:bg-accent-dark">
+                          className="w-full py-3 rounded-xl bg-cafe text-white text-sm font-bold hover:bg-cafe-dark">
                           가격 적용
                         </button>
                       </>
@@ -732,7 +732,7 @@ export default function AdminPage() {
                             disabled={qty <= 1} className="w-7 h-7 rounded-full bg-line text-lg font-bold flex items-center justify-center disabled:opacity-30">−</button>
                           <span className="w-6 text-center font-extrabold">{qty}</span>
                           <button onClick={() => setEditOrderState(s => s && { ...s, cafeItems: { ...s.cafeItems, [name]: (s.cafeItems[name] ?? qty) + 1 } })}
-                            className="w-7 h-7 rounded-full bg-accent text-white text-lg font-bold flex items-center justify-center">+</button>
+                            className="w-7 h-7 rounded-full bg-cafe text-white text-lg font-bold flex items-center justify-center">+</button>
                         </div>
                       </div>
                     ))}
@@ -757,7 +757,7 @@ export default function AdminPage() {
                                 disabled={qty <= 1} className="w-7 h-7 rounded-full bg-line text-lg font-bold flex items-center justify-center disabled:opacity-30">−</button>
                               <span className="w-6 text-center font-extrabold">{qty}</span>
                               <button onClick={() => setEditOrderState(s => s && { ...s, foodItems: { ...s.foodItems, [name]: (s.foodItems[name] ?? qty) + 1 } })}
-                                className="w-7 h-7 rounded-full bg-accent text-white text-lg font-bold flex items-center justify-center">+</button>
+                                className="w-7 h-7 rounded-full bg-cafe text-white text-lg font-bold flex items-center justify-center">+</button>
                             </div>
                           </div>
                           {hasOpts && menuItem && (
@@ -769,13 +769,13 @@ export default function AdminPage() {
                                   <div key={group.id}>
                                     <div className="flex items-center justify-between mb-1.5">
                                       <span className="text-xs font-bold text-ink">{group.name}</span>
-                                      <span className={`text-xs font-bold ${total === group.maxQty ? 'text-accent-dark' : 'text-accent'}`}>{total}/{group.maxQty}</span>
+                                      <span className={`text-xs font-bold ${total === group.maxQty ? 'text-cafe-dark' : 'text-cafe'}`}>{total}/{group.maxQty}</span>
                                     </div>
                                     <div className="space-y-1.5">
                                       {group.options.map(opt => {
                                         const optQty = opts[opt.name] ?? 0;
                                         return (
-                                          <div key={opt.id} className={`flex items-center gap-2 px-3 py-2 rounded-lg border ${optQty > 0 ? 'border-accent bg-accent-soft' : 'border-line'}`}>
+                                          <div key={opt.id} className={`flex items-center gap-2 px-3 py-2 rounded-lg border ${optQty > 0 ? 'border-cafe bg-cafe-soft' : 'border-line'}`}>
                                             <span className="flex-1 text-sm">{opt.name}</span>
                                             <div className="flex items-center gap-2">
                                               <button
@@ -798,7 +798,7 @@ export default function AdminPage() {
                                                   return { ...s, itemOptions: { ...s.itemOptions, [name]: { ...s.itemOptions[name], [group.name]: { ...cur, [opt.name]: curQty + 1 } } } };
                                                 })}
                                                 disabled={total >= group.maxQty}
-                                                className="w-7 h-7 rounded-full bg-accent text-white text-lg font-bold flex items-center justify-center disabled:opacity-30">+</button>
+                                                className="w-7 h-7 rounded-full bg-cafe text-white text-lg font-bold flex items-center justify-center disabled:opacity-30">+</button>
                                             </div>
                                           </div>
                                         );
@@ -819,7 +819,7 @@ export default function AdminPage() {
 
             <div className="px-6 py-4 border-t border-line flex gap-3 shrink-0">
               <button onClick={() => setEditOrderState(null)} className="flex-1 py-3 rounded-xl bg-soft text-ink font-bold hover:bg-line">취소</button>
-              <button onClick={saveOrderEdit} className="flex-1 py-3 rounded-xl bg-accent text-white font-bold hover:bg-accent-dark">저장</button>
+              <button onClick={saveOrderEdit} className="flex-1 py-3 rounded-xl bg-cafe text-white font-bold hover:bg-cafe-dark">저장</button>
             </div>
           </div>
         </div>
@@ -853,7 +853,7 @@ export default function AdminPage() {
                     <label className="flex items-center gap-1.5 text-xs text-sub shrink-0">
                       <input type="checkbox" checked={group.required}
                         onChange={e => updateGroup(gi, 'required', e.target.checked)}
-                        className="accent-accent" />
+                        className="accent-cafe" />
                       필수
                     </label>
                     <button onClick={() => removeGroup(gi)} className="text-danger hover:text-danger text-base px-1">✕</button>
@@ -875,21 +875,21 @@ export default function AdminPage() {
                       </div>
                     ))}
                     <button onClick={() => addOption(gi)}
-                      className="w-full py-2 border border-dashed border-line rounded-lg text-sm text-sub hover:text-accent-dark hover:border-accent">
+                      className="w-full py-2 border border-dashed border-line rounded-lg text-sm text-sub hover:text-cafe-dark hover:border-cafe">
                       + 옵션 추가
                     </button>
                   </div>
                 </div>
               ))}
               <button onClick={addGroup}
-                className="w-full py-3 border-2 border-dashed border-line rounded-xl text-sub hover:text-accent-dark hover:border-accent font-medium">
+                className="w-full py-3 border-2 border-dashed border-line rounded-xl text-sub hover:text-cafe-dark hover:border-cafe font-medium">
                 + 옵션 그룹 추가
               </button>
             </div>
 
             <div className="px-6 py-4 border-t border-line flex gap-3 shrink-0">
               <button onClick={() => setOptItem(null)} className="flex-1 py-3 rounded-xl bg-soft text-ink font-bold hover:bg-line">취소</button>
-              <button onClick={saveOptions} className="flex-1 py-3 rounded-xl bg-accent text-white font-bold hover:bg-accent-dark">저장</button>
+              <button onClick={saveOptions} className="flex-1 py-3 rounded-xl bg-cafe text-white font-bold hover:bg-cafe-dark">저장</button>
             </div>
           </div>
         </div>

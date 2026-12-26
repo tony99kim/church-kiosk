@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import { useOrders } from '@/lib/useOrders';
 import type { Order } from '@/lib/store';
-import { isWinter } from '@/lib/look';
 import MenuArt from '../MenuArt';
 import WinterScene from '../WinterScene';
 
@@ -69,8 +68,8 @@ export default function DisplayPage() {
     <div className="flex h-dvh gap-[0.4vw] overflow-hidden bg-line">
       {SIDES.map(side => (
         <section key={side.title} className="flex min-w-0 flex-1 flex-col">
-          <div className={`relative isolate flex shrink-0 items-center gap-[1vw] px-[1.6vw] ${isWinter ? 'py-[1.6vw] text-white' : 'bg-white py-[0.9vw]'}`}>
-            {isWinter && <WinterScene align={side.type === 'food' ? 'xMinYMax' : 'xMaxYMax'} className="absolute inset-0 -z-10 h-full w-full" />}
+          <div className="relative isolate flex shrink-0 items-center gap-[1vw] px-[1.6vw] py-[1.6vw] text-white">
+            <WinterScene className="absolute inset-0 -z-10 h-full w-full" />
             <MenuArt name={side.art} type={side.type} className="h-[5vw]" />
             <h2 className="text-[3.4vw] leading-none font-extrabold tracking-tight">{side.title}</h2>
           </div>

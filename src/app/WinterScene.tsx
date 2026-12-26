@@ -6,9 +6,9 @@ const PINES: [x: number, y: number, size: number][] = [
 ];
 const FLAKES = Array.from({ length: 90 }, (_, i) => ({ x: (i * 397) % 1440, y: (i * 151 + (i % 7) * 23) % 260, r: 1.2 + (i % 4) * .8 }));
 
-export default function WinterScene({ className = '', align = 'xMidYMax' }: { className?: string; align?: string }) {
+export default function WinterScene({ className = '' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 1440 300" preserveAspectRatio={`${align} slice`} aria-hidden="true" className={className}>
+    <svg viewBox="0 0 1440 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true" className={className}>
       <defs>
         <linearGradient id="winter-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#152c4d" /><stop offset="1" stopColor="#5580a8" /></linearGradient>
       </defs>

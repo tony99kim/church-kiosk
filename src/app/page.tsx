@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { isWinter } from '@/lib/look';
 import MenuArt from './MenuArt';
 import WinterScene from './WinterScene';
 
@@ -13,11 +12,10 @@ export default function Home() {
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-center gap-4 p-5 sm:p-8">
       <h1 className="mb-2 text-3xl font-bold tracking-tight">교회 키오스크</h1>
       <nav className="grid gap-4 md:grid-cols-2">
-        <Link href="/kiosk" className="relative flex min-h-56 flex-col justify-end overflow-hidden rounded-3xl bg-accent p-6 text-white active:bg-accent-dark md:row-span-2">
-          {isWinter && <WinterScene className="absolute inset-0 h-full w-full" />}
-          {!isWinter && <MenuArt name="세트" type="food" className="absolute -top-2 -right-4 w-3/5 md:top-6 md:right-0 md:w-4/5" />}
-          <span className={`relative text-4xl font-bold tracking-tight ${isWinter ? 'mb-auto' : ''}`}>주문</span>
-          <span className={`relative mt-1 text-lg ${isWinter ? 'font-semibold text-ink' : ''}`}>손님이 메뉴를 고르는 화면</span>
+        <Link href="/kiosk" className="relative flex min-h-56 flex-col justify-end overflow-hidden rounded-3xl border border-line bg-night p-6 text-white active:opacity-90 md:row-span-2">
+          <WinterScene className="absolute inset-x-0 bottom-0 h-3/4 w-full" />
+          <span className="relative text-4xl font-bold tracking-tight">주문</span>
+          <span className="relative mt-1 mb-auto text-lg">손님이 메뉴를 고르는 화면</span>
         </Link>
         {STATIONS.map(s => (
           <section key={s.name} className={`rounded-3xl p-5 ${s.tile}`}>
