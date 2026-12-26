@@ -16,8 +16,8 @@ export default function Home() {
       <h1 className="text-3xl font-black text-slate-800 mb-6">교회 키오스크</h1>
       <nav className="grid grid-cols-2 gap-4 w-full max-w-2xl">
         {SCREENS.map(s => (
-          <Link key={s.href} href={s.href} className={`rounded-2xl px-4 py-6 text-center text-white shadow-md ${s.color}`}>
-            <span className="block text-2xl font-black">{s.icon} {s.name}</span>
+          <Link key={s.href} href={s.href} className={`rounded-2xl px-3 py-6 text-center break-keep text-white shadow-md ${s.color}`}>
+            <span className="block text-xl sm:text-2xl font-black">{s.icon} {s.name}</span>
             <span className="block text-sm mt-1">{s.note}</span>
           </Link>
         ))}
