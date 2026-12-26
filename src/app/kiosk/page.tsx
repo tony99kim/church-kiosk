@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { MenuItem } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
+import { useMenus } from '@/lib/useMenus';
 import MenuArt from '../MenuArt';
 import WinterScene from '../WinterScene';
 
@@ -111,9 +112,8 @@ function MenuSection({ title, items, itemQty, onOpen }: { title: string; items: 
 }
 
 export default function KioskPage() {
-  const [menus, setMenus] = useState<MenuItem[]>([]);
   const [cart, setCart]   = useState<CartItem[]>([]);
-  const [modal, setModal] = useState<MenuItem | null>(null);
+  const [modalItem, setModal] = useState<MenuItem | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [tempQty, setTempQty]   = useState(1);
   const [tempOpts, setTempOpts] = useState<GroupSel>({});
@@ -126,21 +126,10 @@ export default function KioskPage() {
 
   // 장바구니가 그대로면 다시 눌러도 같은 주문으로 본다
   useEffect(() => { requestIdRef.current = null; }, [cart]);
-  const orders = useOrders();
+  const { menus, refreshMenus } = useMenus(useOrders());
 
-  useEffect(() => {
-    const load = () => fetch('/api/menu').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(setMenus).catch(() => setTimeout(load, 3000));
-    load();
-    const interval = setInterval(() => fetch('/api/menu').then(r => r.json()).then(setMenus).catch(() => {}), 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // 주문이 들어올 때마다 재고 갱신 (품절 반영)
-  useEffect(() => {
-    if (orders.length === 0) return;
-    fetch('/api/menu').then(r => r.json()).then(setMenus).catch(() => {});
-  }, [orders]);
-
+  // 창을 연 뒤 메뉴가 새로 읽히면 바뀐 가격과 품절을 바로 반영한다
+  const modal = modalItem && (menus.find(m => m.id === modalItem.id) ?? modalItem);
   const cafeMenu = menus.filter(m => m.type === 'cafe');
   const foodMenu = menus.filter(m => m.type === 'food');
 
@@ -231,8 +220,7 @@ export default function KioskPage() {
       const res = await sendOrder(JSON.stringify({ cafeItems, foodItems, itemOptions, paymentMethod, requestId }));
       if (res.status === 409) {
         const data = await res.json();
-        const freshMenus = await fetch('/api/menu').then(r => r.json()).catch(() => null);
-        if (freshMenus) setMenus(freshMenus);
+        await refreshMenus();
         if (data.remaining > 0) {
           alert(`"${data.name}"이(가) ${data.remaining}개만 남았습니다. 수량을 줄여 다시 주문해주세요.`);
           return;
