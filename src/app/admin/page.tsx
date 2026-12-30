@@ -30,6 +30,14 @@ function formatOpts(opts: unknown): string {
   return parts.join(' / ');
 }
 
+// "달콤한 초코 HOT, 달콤한 초코 ICE×2"처럼 메뉴마다 고른 옵션을 붙여 보여준다
+function formatItems(order: Order, items: Record<string, number>): string {
+  return Object.entries(items).filter(([, q]) => q > 0).map(([name, q]) => {
+    const options = formatOpts(order.itemOptions?.[name]);
+    return `${name.replace(/ \(\d+\)$/, '')}${options && ` ${options}`}${q > 1 ? `×${q}` : ''}`;
+  }).join(', ');
+}
+
 export default function AdminPage() {
   const [tab, setTab] = useState<'menu' | 'orders' | 'stats'>('menu');
   const [menus, setMenus]   = useState<MenuItem[]>([]);
@@ -458,9 +466,8 @@ export default function AdminPage() {
           ) : (
             <div className="grid grid-cols-2 gap-3">
               {activeOrders.sort((a, b) => a.id - b.id).map(order => {
-                const cafeList = Object.entries(order.cafeItems).filter(([, n]) => n > 0).map(([n, q]) => q > 1 ? `${n}×${q}` : n).join(', ');
-                const foodList = Object.entries(order.foodItems).filter(([, n]) => n > 0).map(([n, q]) => q > 1 ? `${n}×${q}` : n).join(', ');
-                const optStr = Object.entries(order.itemOptions ?? {}).map(([, opts]) => formatOpts(opts)).filter(Boolean).join(' / ');
+                const cafeList = formatItems(order, order.cafeItems);
+                const foodList = formatItems(order, order.foodItems);
                 return (
                   <div key={order.id} className="bg-white rounded-2xl p-4 border border-line">
                     <div className="flex items-center justify-between mb-2">
@@ -495,7 +502,6 @@ export default function AdminPage() {
                           </div>
                         </div>
                       )}
-                      {optStr && <p className="text-xs text-sub mt-1">{optStr}</p>}
                     </div>
                   </div>
                 );
@@ -514,9 +520,8 @@ export default function AdminPage() {
               {showPicked && (
                 <div className="grid grid-cols-2 gap-3 mt-3">
                   {pickedOrders.sort((a, b) => a.id - b.id).map(order => {
-                    const cafeList = Object.entries(order.cafeItems).filter(([, n]) => n > 0).map(([n, q]) => q > 1 ? `${n}×${q}` : n).join(', ');
-                    const foodList = Object.entries(order.foodItems).filter(([, n]) => n > 0).map(([n, q]) => q > 1 ? `${n}×${q}` : n).join(', ');
-                    const optStr = Object.entries(order.itemOptions ?? {}).map(([, opts]) => formatOpts(opts)).filter(Boolean).join(' / ');
+                    const cafeList = formatItems(order, order.cafeItems);
+                    const foodList = formatItems(order, order.foodItems);
                     return (
                       <div key={order.id} className="bg-white rounded-2xl p-4 border border-line opacity-70">
                         <div className="flex items-center justify-between mb-2">
@@ -535,7 +540,6 @@ export default function AdminPage() {
                         <div className="space-y-1">
                           {cafeList && <p className="text-sm text-ink">음료 {cafeList}</p>}
                           {foodList && <p className="text-sm text-ink">음식 {foodList}</p>}
-                          {optStr && <p className="text-xs text-sub">{optStr}</p>}
                         </div>
                       </div>
                     );
@@ -670,7 +674,7 @@ export default function AdminPage() {
               </div>
               {Object.keys(stats.optionItems ?? {}).length > 0 && (
                 <div className="bg-white rounded-2xl p-5 border border-line mb-6">
-                  <h3 className="text-base font-bold mb-3 text-ink">세트 옵션 집계</h3>
+                  <h3 className="text-base font-bold mb-3 text-ink">옵션 집계</h3>
                   <div className="grid grid-cols-2 gap-x-6">
                     {Object.entries(stats.optionItems).sort(([, a], [, b]) => b - a).map(([name, qty]) => (
                       <div key={name} className="flex justify-between py-2 border-b border-line">

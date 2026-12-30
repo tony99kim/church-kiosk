@@ -30,29 +30,50 @@ function connect(): postgres.Sql {
   });
 }
 
-const MENU: [name: string, type: 'cafe' | 'food', price: number, sortOrder: number][] = [
-  ['뜨거운 커피', 'cafe', 2000, 1], ['아이스 커피', 'cafe', 2000, 2],
-  ['뜨거운 초코', 'cafe', 2000, 3], ['아이스 초코', 'cafe', 2000, 4],
-  ['어묵 2개 & 물떡 1개', 'food', 3000, 1],
+type MenuSeed = { name: string; type: 'cafe' | 'food'; price: number; description: string; options?: string[] };
+
+const MENU: MenuSeed[] = [
+  { name: '달콤한 초코', type: 'cafe', price: 2000, description: 'ICE / HOT', options: ['ICE', 'HOT'] },
+  { name: '향긋한 커피', type: 'cafe', price: 2000, description: 'ICE / HOT', options: ['ICE', 'HOT'] },
+  { name: '시원한 아이스티', type: 'cafe', price: 2000, description: 'ICE' },
+  { name: '어묵 & 물떡 세트', type: 'food', price: 4000, description: '어묵 2개 + 물떡 1개' },
 ];
+// MENU를 바꾸고 이 값을 올리면, 이미 쓰던 데이터베이스의 메뉴도 첫 접속 때 한 번 새 메뉴로 바뀐다.
+const MENU_VERSION = '2';
 
 async function insertMenu(tx: postgres.TransactionSql): Promise<void> {
-  for (const [name, type, price, sortOrder] of MENU)
-    await tx`INSERT INTO kiosk.menu_items (name, type, price, sort_order) VALUES (${name}, ${type}, ${price}, ${sortOrder})`;
+  for (const [i, m] of MENU.entries()) {
+    const [{ id }] = await tx<{ id: number }[]>`
+      INSERT INTO kiosk.menu_items (name, type, price, description, sort_order)
+      VALUES (${m.name}, ${m.type}, ${m.price}, ${m.description}, ${i + 1}) RETURNING id`;
+    if (!m.options) continue;
+    const [group] = await tx<{ id: number }[]>`
+      INSERT INTO kiosk.option_groups (menu_item_id, name) VALUES (${id}, ${m.options.join(' / ')}) RETURNING id`;
+    for (const [oi, name] of m.options.entries())
+      await tx`INSERT INTO kiosk.option_items (group_id, name, sort_order) VALUES (${group.id}, ${name}, ${oi})`;
+  }
+  await tx`
+    INSERT INTO kiosk.settings (key, value) VALUES ('menu_version', ${MENU_VERSION})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}
+
+async function isCurrent(sql: Sql): Promise<boolean> {
+  const [{ exists }] = await sql<{ exists: boolean }[]>`SELECT to_regclass('kiosk.settings') IS NOT NULL AS exists`;
+  if (!exists) return false;
+  const [row] = await sql<{ value: string }[]>`SELECT value FROM kiosk.settings WHERE key = 'menu_version'`;
+  return Number(row?.value ?? 0) >= Number(MENU_VERSION);
 }
 
 /**
- * 설정 테이블을 만들면서, 이미 쓰던 데이터베이스의 메뉴를 새 메뉴로 한 번만 바꾼다.
- * 설정 테이블이 있으면 다시 실행되지 않으므로 이후 관리자에서 바꾼 메뉴는 그대로 남는다.
- * 지운 메뉴는 settings의 menu_backup에 보관한다. 주문에는 이름과 가격이 따로 저장되어 있어 통계는 바뀌지 않는다.
+ * 이미 쓰던 데이터베이스의 메뉴를 MENU로 바꾼다. 같은 MENU_VERSION에서는 다시 실행되지 않으므로
+ * 이후 관리자에서 바꾼 메뉴는 그대로 남는다. 지운 메뉴는 settings의 menu_backup_…에 보관한다.
+ * 주문에는 이름과 가격이 따로 저장되어 있어 통계는 바뀌지 않는다.
  */
-async function addSettingsAndReplaceMenu(tx: postgres.TransactionSql): Promise<void> {
-  const [{ done }] = await tx<{ done: boolean }[]>`SELECT to_regclass('kiosk.settings') IS NOT NULL AS done`;
-  if (done) return;
-  await tx`CREATE TABLE kiosk.settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+async function replaceMenu(tx: postgres.TransactionSql): Promise<void> {
+  await tx`CREATE TABLE IF NOT EXISTS kiosk.settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
   await tx`
     INSERT INTO kiosk.settings (key, value)
-    SELECT 'menu_backup', json_build_object(
+    SELECT ${`menu_backup_before_${MENU_VERSION}`}, json_build_object(
       'menu_items',    (SELECT json_agg(m ORDER BY m.id) FROM kiosk.menu_items m),
       'option_groups', (SELECT json_agg(g ORDER BY g.id) FROM kiosk.option_groups g),
       'option_items',  (SELECT json_agg(o ORDER BY o.id) FROM kiosk.option_items o))::text`;
@@ -63,7 +84,7 @@ async function addSettingsAndReplaceMenu(tx: postgres.TransactionSql): Promise<v
 // 처음 배포한 뒤에 추가된 열. 이미 만들어진 테이블에도 넣는다.
 // day_number: 화면에 보이는 주문 번호(매일 1번부터), request_id: 같은 주문이 다시 전송돼도 한 번만 저장하기 위한 번호
 // description: 주문 화면에서 메뉴 이름 아래에 보이는 설명
-// 열을 더 추가할 때는 ensureSchema의 첫 확인 조건도 새 열을 보도록 바꿔야 실제로 추가된다.
+// 열을 더 추가할 때는 isCurrent의 확인 조건도 새 열을 보도록 바꿔야 실제로 추가된다.
 async function addNewColumns(tx: postgres.TransactionSql): Promise<void> {
   await tx`ALTER TABLE kiosk.orders ADD COLUMN IF NOT EXISTS day_number INTEGER, ADD COLUMN IF NOT EXISTS request_id TEXT`;
   await tx`CREATE UNIQUE INDEX IF NOT EXISTS orders_request_id ON kiosk.orders (request_id)`;
@@ -72,15 +93,15 @@ async function addNewColumns(tx: postgres.TransactionSql): Promise<void> {
 
 // 테이블이 없으면 만들고 기본 메뉴를 넣는다.
 async function ensureSchema(sql: postgres.Sql): Promise<void> {
-  const [{ ready }] = await sql<{ ready: boolean }[]>`SELECT to_regclass('kiosk.settings') IS NOT NULL AS ready`;
-  if (ready) return;
+  if (await isCurrent(sql)) return;
 
   await sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(${WRITE_LOCK}::bigint)`;
+    if (await isCurrent(tx)) return; // 기다리는 동안 다른 서버가 끝냈음
     const [again] = await tx<{ ready: boolean }[]>`SELECT to_regclass('kiosk.orders') IS NOT NULL AS ready`;
     if (again.ready) {
       await addNewColumns(tx);
-      return addSettingsAndReplaceMenu(tx);
+      return replaceMenu(tx);
     }
 
     await tx`CREATE SCHEMA IF NOT EXISTS kiosk`;

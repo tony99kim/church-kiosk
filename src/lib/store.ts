@@ -553,7 +553,7 @@ export async function getStats(date?: string) {
             optionItems[optMap] = (optionItems[optMap] ?? 0) + parentQty;
           } else if (optMap && typeof optMap === 'object' && !Array.isArray(optMap)) {
             for (const [optName, qty] of Object.entries(optMap as Record<string, number>))
-              if (qty > 0) optionItems[optName] = (optionItems[optName] ?? 0) + qty * parentQty;
+              if (qty > 0) { const k = `${baseName(itemName)} ${optName}`; optionItems[k] = (optionItems[k] ?? 0) + qty * parentQty; }
           }
         }
       }
@@ -593,7 +593,7 @@ export async function getItemSummary(date?: string): Promise<{ name: string; qty
           options[optMap] = (options[optMap] ?? 0) + parentQty;
         } else if (optMap && typeof optMap === 'object' && !Array.isArray(optMap)) {
           for (const [optName, qty] of Object.entries(optMap as Record<string, number>))
-            if (qty > 0) options[optName] = (options[optName] ?? 0) + qty * parentQty;
+            if (qty > 0) { const k = `${baseName(itemName)} ${optName}`; options[k] = (options[k] ?? 0) + qty * parentQty; }
         }
       }
     }

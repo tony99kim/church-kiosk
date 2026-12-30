@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
       const unitPrice = s.qty > 0 ? Math.round(s.subtotal / s.qty) : 0;
       return `${s.name},${unitPrice},${s.qty},${s.subtotal}`;
     }),
-    ...(optionItems.length > 0 ? ['[세트 옵션 집계]', '품목,수량', ...optionItems.map(s => `${s.name},${s.qty}`)] : []),
+    ...(optionItems.length > 0 ? ['[옵션 집계]', '품목,수량', ...optionItems.map(s => `${s.name},${s.qty}`)] : []),
     '',
   ].join('\n');
 

@@ -20,10 +20,11 @@ interface CartItem {
   options: GroupSel;
 }
 
+// 미리 골라두면 ICE/HOT을 확인하지 않고 담기 쉬우므로, 고를 것이 하나뿐일 때만 골라둔다
 function defaultOptions(item: MenuItem): GroupSel {
   const opts: GroupSel = {};
   for (const g of item.optionGroups) {
-    opts[String(g.id)] = (g.maxQty === 1 && g.required && g.options.length > 0)
+    opts[String(g.id)] = (g.maxQty === 1 && g.required && g.options.length === 1)
       ? { [g.options[0].name]: 1 }
       : {};
   }
@@ -168,17 +169,12 @@ export default function KioskPage() {
     }
   };
 
+  const missingGroup = modal?.optionGroups.find(g =>
+    g.required && Object.values(tempOpts[String(g.id)] ?? {}).reduce((s, q) => s + q, 0) !== g.maxQty);
+
   const addToCart = () => {
     if (!modal) return;
-    for (const g of modal.optionGroups) {
-      if (!g.required) continue;
-      const sel = tempOpts[String(g.id)] ?? {};
-      const total = Object.values(sel).reduce((s, q) => s + q, 0);
-      if (total !== g.maxQty) {
-        alert(`"${g.name || '옵션'}" ${g.maxQty}개를 선택해주세요. (현재 ${total}개)`);
-        return;
-      }
-    }
+    if (missingGroup && tempQty > 0) return;
     if (editingKey) {
       if (tempQty === 0) setCart(p => p.filter(e => e.key !== editingKey));
       else setCart(p => p.map(e => e.key === editingKey ? { ...e, qty: tempQty, options: tempOpts } : e));
@@ -458,8 +454,8 @@ export default function KioskPage() {
               )}
               {payment?.accountNumber && (
                 <div className="min-w-0">
-                  <p className="text-xl font-semibold text-sub">{payment.bank}</p>
-                  <p className="my-1 text-3xl font-extrabold tracking-tight tabular-nums">{payment.accountNumber}</p>
+                  <p className={`font-semibold text-sub ${payment.qr ? 'text-xl' : 'text-2xl'}`}>{payment.bank}</p>
+                  <p className={`my-1 font-extrabold tabular-nums ${payment.qr ? 'text-3xl' : 'text-4xl sm:text-6xl'}`}>{payment.accountNumber}</p>
                   {payment.holder && <p className="text-xl font-semibold">예금주 {payment.holder}</p>}
                 </div>
               )}
@@ -511,9 +507,9 @@ export default function KioskPage() {
                     className="w-12 h-12 rounded-full bg-accent text-white text-2xl font-bold flex items-center justify-center active:bg-accent-dark" aria-label="늘리기">+</button>
                 </div>
               </div>
-              <button type="button" onClick={addToCart}
-                className="w-full py-4 rounded-2xl text-xl font-bold text-white bg-accent active:bg-accent-dark">
-                {tempQty === 0 ? '삭제' : editingKey ? `수정 완료 — ${won(modal.price * tempQty)}` : `담기 — ${won(modal.price * tempQty)}`}
+              <button type="button" onClick={addToCart} disabled={!!missingGroup && tempQty > 0}
+                className="w-full py-4 rounded-2xl text-xl font-bold text-white bg-accent active:bg-accent-dark disabled:bg-soft disabled:text-sub">
+                {missingGroup && tempQty > 0 ? `${missingGroup.name || '옵션'} 선택해주세요` : tempQty === 0 ? '삭제' : editingKey ? `수정 완료 — ${won(modal.price * tempQty)}` : `담기 — ${won(modal.price * tempQty)}`}
               </button>
             </div>
           </div>

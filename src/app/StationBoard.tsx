@@ -42,8 +42,9 @@ function Items({ order, kind, onFill, left }: { order: Order; kind: Kind; onFill
         const options = formatOptions(order.itemOptions?.[name]);
         return (
           <li key={name}>
-            {name}{n > 1 && <b className="font-extrabold"> ×{n}</b>}
-            {options && <span className={`block text-sm font-medium ${onFill ? 'text-white/85' : 'text-sub'}`}>{options}</span>}
+            {/* 옵션이 다른 같은 메뉴에 붙는 "(2)"는 수량으로 보일 수 있어 뺀다 */}
+            {name.replace(/ \(\d+\)$/, '')}{n > 1 && <b className="font-extrabold"> ×{n}</b>}
+            {options && <span className={`block text-lg font-extrabold ${onFill ? 'text-white' : 'text-ink'}`}>{options}</span>}
           </li>
         );
       })}
