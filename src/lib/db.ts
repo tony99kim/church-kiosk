@@ -30,17 +30,35 @@ function connect(): postgres.Sql {
   });
 }
 
-const SEED_MENU: [name: string, type: 'cafe' | 'food', price: number, sortOrder: number][] = [
-  ['아이스티', 'cafe', 2000, 1], ['아이스커피', 'cafe', 2000, 2],
-  ['매실차', 'cafe', 2000, 3],   ['생과일바나나주스', 'cafe', 3000, 4],
-  ['멸치주먹밥', 'food', 2000, 1], ['참치마요주먹밥', 'food', 2000, 2],
-  ['짜장범벅', 'food', 2000, 3],   ['육개장', 'food', 2000, 4],
-  ['세트메뉴(주먹밥2+컵라면1)', 'food', 5000, 5],
+const MENU: [name: string, type: 'cafe' | 'food', price: number, sortOrder: number][] = [
+  ['뜨거운 커피', 'cafe', 2000, 1], ['아이스 커피', 'cafe', 2000, 2],
+  ['뜨거운 초코', 'cafe', 2000, 3], ['아이스 초코', 'cafe', 2000, 4],
+  ['어묵 2개 & 물떡 1개', 'food', 3000, 1],
 ];
-const SEED_SET_OPTIONS: [group: string, maxQty: number, options: string[]][] = [
-  ['주먹밥 선택', 2, ['멸치주먹밥', '참치마요주먹밥']],
-  ['컵라면 선택', 1, ['짜장컵라면', '육개장컵라면']],
-];
+
+async function insertMenu(tx: postgres.TransactionSql): Promise<void> {
+  for (const [name, type, price, sortOrder] of MENU)
+    await tx`INSERT INTO kiosk.menu_items (name, type, price, sort_order) VALUES (${name}, ${type}, ${price}, ${sortOrder})`;
+}
+
+/**
+ * 설정 테이블을 만들면서, 이미 쓰던 데이터베이스의 메뉴를 새 메뉴로 한 번만 바꾼다.
+ * 설정 테이블이 있으면 다시 실행되지 않으므로 이후 관리자에서 바꾼 메뉴는 그대로 남는다.
+ * 지운 메뉴는 settings의 menu_backup에 보관한다. 주문에는 이름과 가격이 따로 저장되어 있어 통계는 바뀌지 않는다.
+ */
+async function addSettingsAndReplaceMenu(tx: postgres.TransactionSql): Promise<void> {
+  const [{ done }] = await tx<{ done: boolean }[]>`SELECT to_regclass('kiosk.settings') IS NOT NULL AS done`;
+  if (done) return;
+  await tx`CREATE TABLE kiosk.settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+  await tx`
+    INSERT INTO kiosk.settings (key, value)
+    SELECT 'menu_backup', json_build_object(
+      'menu_items',    (SELECT json_agg(m ORDER BY m.id) FROM kiosk.menu_items m),
+      'option_groups', (SELECT json_agg(g ORDER BY g.id) FROM kiosk.option_groups g),
+      'option_items',  (SELECT json_agg(o ORDER BY o.id) FROM kiosk.option_items o))::text`;
+  await tx`DELETE FROM kiosk.menu_items`;
+  await insertMenu(tx);
+}
 
 // 처음 배포한 뒤에 추가된 열. 이미 만들어진 테이블에도 넣는다.
 // day_number: 화면에 보이는 주문 번호(매일 1번부터), request_id: 같은 주문이 다시 전송돼도 한 번만 저장하기 위한 번호
@@ -54,17 +72,16 @@ async function addNewColumns(tx: postgres.TransactionSql): Promise<void> {
 
 // 테이블이 없으면 만들고 기본 메뉴를 넣는다.
 async function ensureSchema(sql: postgres.Sql): Promise<void> {
-  const [{ ready }] = await sql<{ ready: boolean }[]>`
-    SELECT EXISTS (
-      SELECT 1 FROM pg_attribute
-      WHERE attrelid = to_regclass('kiosk.menu_items') AND attname = 'description' AND NOT attisdropped
-    ) AS ready`;
+  const [{ ready }] = await sql<{ ready: boolean }[]>`SELECT to_regclass('kiosk.settings') IS NOT NULL AS ready`;
   if (ready) return;
 
   await sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(${WRITE_LOCK}::bigint)`;
     const [again] = await tx<{ ready: boolean }[]>`SELECT to_regclass('kiosk.orders') IS NOT NULL AS ready`;
-    if (again.ready) return addNewColumns(tx);
+    if (again.ready) {
+      await addNewColumns(tx);
+      return addSettingsAndReplaceMenu(tx);
+    }
 
     await tx`CREATE SCHEMA IF NOT EXISTS kiosk`;
     await tx`
@@ -115,20 +132,8 @@ async function ensureSchema(sql: postgres.Sql): Promise<void> {
       )`;
     await addNewColumns(tx);
 
-    let setMenuId = 0;
-    for (const [name, type, price, sortOrder] of SEED_MENU) {
-      const [row] = await tx<{ id: number }[]>`
-        INSERT INTO kiosk.menu_items (name, type, price, sort_order)
-        VALUES (${name}, ${type}, ${price}, ${sortOrder}) RETURNING id`;
-      setMenuId = row.id; // 마지막 항목이 세트메뉴
-    }
-    for (const [gi, [name, maxQty, options]] of SEED_SET_OPTIONS.entries()) {
-      const [g] = await tx<{ id: number }[]>`
-        INSERT INTO kiosk.option_groups (menu_item_id, name, max_qty, sort_order)
-        VALUES (${setMenuId}, ${name}, ${maxQty}, ${gi}) RETURNING id`;
-      for (const [oi, opt] of options.entries())
-        await tx`INSERT INTO kiosk.option_items (group_id, name, sort_order) VALUES (${g.id}, ${opt}, ${oi})`;
-    }
+    await tx`CREATE TABLE kiosk.settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+    await insertMenu(tx);
   });
 }
 

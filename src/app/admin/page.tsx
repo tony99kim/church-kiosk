@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { postOrderAction, refreshOrders, useOrders } from '@/lib/useOrders';
 import type { MenuItem, Order } from '@/lib/store';
+import PaymentSettings from './PaymentSettings';
 
 interface Stats { totalOrders: number; totalRevenue: number; paymentRevenue: { cash: number; transfer: number }; cafeItems: Record<string, number>; foodItems: Record<string, number>; optionItems: Record<string, number>; itemRevenue: Record<string, number>; }
 interface UnpricedItem { name: string; currentPrice: number | null; orderCount: number; }
@@ -284,6 +285,12 @@ export default function AdminPage() {
   const cafeMenus = menus.filter(m => m.type === 'cafe');
   const foodMenus = menus.filter(m => m.type === 'food');
 
+  const paymentBadge = (order: Order) => (
+    <span className={`inline-block align-middle text-xs px-2 py-0.5 rounded-full font-bold ${order.paymentMethod === 'transfer' ? 'bg-cafe text-white' : 'bg-soft text-ink'}`}>
+      {order.paymentMethod === 'transfer' ? '계좌이체' : '현금'}
+    </span>
+  );
+
   const statusBadge = (status: string) => {
     if (status === 'preparing') return <span className="text-xs bg-soft text-ink px-2 py-0.5 rounded-full font-bold">준비 중</span>;
     if (status === 'ready')     return <span className="text-xs bg-food-soft text-food-dark px-2 py-0.5 rounded-full font-bold">준비완료</span>;
@@ -311,6 +318,7 @@ export default function AdminPage() {
       {/* ── 메뉴 관리 ── */}
       {tab === 'menu' && (
         <div className="p-6 max-w-3xl mx-auto">
+          <PaymentSettings />
           <div className="bg-white rounded-2xl p-6 border border-line mb-6">
             <h2 className="text-lg font-bold mb-4 text-ink">메뉴 추가</h2>
             <div className="flex gap-3 flex-wrap">
@@ -456,7 +464,7 @@ export default function AdminPage() {
                 return (
                   <div key={order.id} className="bg-white rounded-2xl p-4 border border-line">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-2xl font-extrabold text-ink">#{order.number}</span>
+                      <span className="text-2xl font-extrabold text-ink">#{order.number} {paymentBadge(order)}</span>
                       <div className="flex gap-2">
                         <button onClick={() => openOrderEdit(order)}
                           className="text-xs bg-white text-ink border border-line px-3 py-1.5 rounded-lg font-bold hover:bg-soft">
@@ -512,7 +520,7 @@ export default function AdminPage() {
                     return (
                       <div key={order.id} className="bg-white rounded-2xl p-4 border border-line opacity-70">
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-xl font-extrabold text-sub">#{order.number} <span className="text-xs font-normal text-sub">수령완료</span></span>
+                          <span className="text-xl font-extrabold text-sub">#{order.number} <span className="text-xs font-normal text-sub">수령완료</span> {paymentBadge(order)}</span>
                           <div className="flex gap-2">
                             <button onClick={() => undoPickup(order)}
                               className="text-xs bg-white text-ink border border-line px-3 py-1.5 rounded-lg font-bold hover:bg-soft">

@@ -460,6 +460,29 @@ export async function deleteMenuItem(id: number): Promise<void> {
   });
 }
 
+// ── 계좌이체 안내 ────────────────────────────────────────────
+
+/** 주문 화면에서 계좌이체를 고르면 보이는 정보. qr은 QR 이미지에서 읽은 내용이다. */
+export interface PaymentInfo {
+  bank: string;
+  accountNumber: string;
+  holder: string;
+  qr: string;
+}
+
+export async function getPaymentInfo(): Promise<PaymentInfo> {
+  const db = await getDb();
+  const [row] = await db<{ value: string }[]>`SELECT value FROM kiosk.settings WHERE key = 'payment'`;
+  return { bank: '', accountNumber: '', holder: '', qr: '', ...parseJson<Partial<PaymentInfo>>(row?.value ?? '') };
+}
+
+export async function savePaymentInfo(info: PaymentInfo): Promise<void> {
+  const db = await getDb();
+  await db`
+    INSERT INTO kiosk.settings (key, value) VALUES ('payment', ${JSON.stringify(info)})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}
+
 // ── 통계 / 내보내기 ──────────────────────────────────────────
 
 export async function getUnpricedItems(date?: string): Promise<{ name: string; currentPrice: number | null; orderCount: number }[]> {

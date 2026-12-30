@@ -1,9 +1,10 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import type { MenuItem } from '@/lib/store';
+import type { MenuItem, PaymentInfo } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
 import { useMenus } from '@/lib/useMenus';
 import WinterScene from '../WinterScene';
+import QrCode from '../QrCode';
 
 const DONE_SCREEN_MS = 10_000;
 
@@ -114,12 +115,25 @@ export default function KioskPage() {
   const [totalPaid, setTotalPaid] = useState(0);
   const [loading, setLoading]   = useState(false);
   const [paymentModal, setPaymentModal] = useState(false);
+  const [transferModal, setTransferModal] = useState(false);
+  const [payment, setPayment] = useState<PaymentInfo | null>(null); // null이면 아직 못 읽음
   const cartKeyRef = useRef(0);
   const requestIdRef = useRef<string | null>(null);
 
   // 장바구니가 그대로면 다시 눌러도 같은 주문으로 본다
   useEffect(() => { requestIdRef.current = null; }, [cart]);
   const { menus, refreshMenus } = useMenus(useOrders());
+
+  const loadPayment = () => fetch('/api/payment', { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+    .then(async r => { if (r.ok) setPayment(await r.json()); }).catch(() => {});
+  useEffect(() => { loadPayment(); }, []);
+
+  const chooseTransfer = () => {
+    // 안내할 계좌를 넣지 않았으면 바로 주문한다
+    if (payment && !payment.accountNumber && !payment.qr) { handleOrder('transfer'); return; }
+    setPaymentModal(false);
+    setTransferModal(true);
+  };
 
   // 창을 연 뒤 메뉴가 새로 읽히면 바뀐 가격과 품절을 바로 반영한다
   const modal = modalItem && (menus.find(m => m.id === modalItem.id) ?? modalItem);
@@ -184,6 +198,7 @@ export default function KioskPage() {
 
   const handleOrder = async (paymentMethod: 'cash' | 'transfer') => {
     setPaymentModal(false);
+    setTransferModal(false);
     if (totalQty === 0 || loading) return;
     setLoading(true);
     try {
@@ -388,7 +403,7 @@ export default function KioskPage() {
           </ul>
         )}
         <div className="p-4 lg:border-t lg:border-line lg:p-5">
-          <button onClick={() => { if (totalQty > 0 && !loading) setPaymentModal(true); }}
+          <button onClick={() => { if (totalQty > 0 && !loading) { setPaymentModal(true); loadPayment(); } }}
             disabled={totalQty === 0 || loading}
             className="flex w-full items-center justify-center gap-3 rounded-2xl bg-accent py-4 text-xl font-bold text-white transition-colors active:bg-accent-dark disabled:cursor-not-allowed disabled:bg-soft disabled:text-sub lg:py-5">
             {loading ? '주문 중...' : totalQty === 0 ? '메뉴를 선택해주세요' : <><span>주문하기</span><span className="tabular-nums">{won(totalAmount)}</span></>}
@@ -415,7 +430,7 @@ export default function KioskPage() {
                 className="w-full py-5 rounded-2xl bg-soft text-ink text-2xl font-bold active:bg-line">
                 현금결제
               </button>
-              <button onClick={() => handleOrder('transfer')}
+              <button onClick={chooseTransfer}
                 className="w-full py-5 rounded-2xl bg-soft text-ink text-2xl font-bold active:bg-line">
                 계좌이체
               </button>
@@ -424,6 +439,35 @@ export default function KioskPage() {
               className="w-full mt-4 py-3 text-sub text-lg font-semibold">
               취소
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* 계좌이체 안내 */}
+      {transferModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div role="dialog" aria-modal="true" aria-label="계좌이체" className="flex max-h-full w-full max-w-3xl flex-col overflow-y-auto rounded-3xl bg-white p-6 text-center shadow-2xl sm:p-8">
+            <h2 className="text-2xl font-bold">계좌이체</h2>
+            <p className="mt-1 text-5xl font-extrabold tracking-tight tabular-nums">{won(totalAmount)}</p>
+            <div className="my-6 flex flex-col items-center justify-center gap-6 sm:flex-row sm:gap-10">
+              {payment?.qr && (
+                <div>
+                  <QrCode text={payment.qr} className="mx-auto h-56 w-56 rounded-2xl border border-line" />
+                  <p className="mt-2 text-lg font-semibold">휴대폰으로 QR을 찍어주세요</p>
+                </div>
+              )}
+              {payment?.accountNumber && (
+                <div className="min-w-0">
+                  <p className="text-xl font-semibold text-sub">{payment.bank}</p>
+                  <p className="my-1 text-3xl font-extrabold tracking-tight tabular-nums">{payment.accountNumber}</p>
+                  {payment.holder && <p className="text-xl font-semibold">예금주 {payment.holder}</p>}
+                </div>
+              )}
+              {!payment?.qr && !payment?.accountNumber && <p className="text-xl font-semibold">계좌번호를 불러오지 못했습니다. 직원에게 물어봐주세요.</p>}
+            </div>
+            <p className="mb-4 text-lg text-sub">위 금액을 보낸 뒤 아래 버튼을 눌러야 주문이 접수됩니다</p>
+            <button onClick={() => handleOrder('transfer')} className="w-full rounded-2xl bg-accent py-5 text-2xl font-bold text-white active:bg-accent-dark">보냈어요, 주문하기</button>
+            <button onClick={() => { setTransferModal(false); setPaymentModal(true); }} className="mt-2 w-full py-3 text-lg font-semibold text-sub">뒤로</button>
           </div>
         </div>
       )}
