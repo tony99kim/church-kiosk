@@ -57,8 +57,8 @@ function Tip({ children }: { children: ReactNode }) {
 
 const HELP: [question: string, answer: ReactNode][] = [
   ['준비완료를 잘못 눌렀어요', <>준비대에서 그 번호 칸의 <Key>↩ 되돌리기</Key>를 누르세요.</>],
-  ['수령완료를 잘못 눌렀어요', <>1분 안이면 수령대 화면 맨 아래의 <Key>↩ 되돌리기</Key>를 누르세요. 1분이 지났으면 관리자 화면의 주문 현황에서 <b>완료된 주문</b>을 열고 <Key>↩ 수령 되돌리기</Key>를 누르면 됩니다.</>],
-  ['재료가 다 떨어졌어요', <>관리자 화면의 메뉴 관리에서 그 메뉴의 <Key>재고 무제한</Key>을 누르고 <b>0</b>을 적은 뒤 <Key className="bg-cafe text-white">저장</Key>을 누르세요. 주문 화면에 품절로 나옵니다. 다시 팔 때는 빈칸으로 저장하세요.</>],
+  ['수령완료를 잘못 눌렀어요', <>1분 안이면 수령대 화면 맨 아래의 <Key>↩ 되돌리기</Key>를 누르세요. 1분이 지났으면 관리자 화면의 주문 현황에서 <b>완료된 주문</b>을 열고 <Key>↩ 수령 되돌리기</Key>를 누르세요. 음료와 음식을 같이 주문한 번호는 둘 다 되돌아옵니다. 완료된 주문에 그 번호가 없으면 화면은 그대로 두고, 손님이 오면 건네기만 하면 됩니다.</>],
+  ['재료가 다 떨어졌어요', <>관리자 화면의 메뉴 관리에서 그 메뉴의 <Key>재고 무제한</Key>을 누르고 <b>0</b>을 적은 뒤 <Key className="bg-cafe text-white">저장</Key>을 누르세요. 주문 화면에 품절로 나옵니다. 다시 팔 때는 <Key>재고 0개</Key>를 누르고 숫자를 지운 뒤 저장하세요.</>],
   ['주문을 취소하거나 바꾸고 싶대요', <>관리자 화면의 주문 현황에서 번호를 찾아 <Key className="border border-danger/30 bg-white text-danger">주문 취소</Key>나 <Key>수정</Key>을 누르세요. 받은 돈은 직접 돌려줘야 합니다.</>],
   ['빨간 띠로 인터넷 연결이 끊겼다고 나와요', <>와이파이를 확인하세요. 다시 연결되면 띠가 저절로 사라지고 밀린 주문이 나타납니다.</>],
   ['화면이 이상하거나 멈춘 것 같아요', <>새로고침을 한 번 하세요. 접수된 주문은 지워지지 않습니다. 주문 화면은 담던 메뉴만 비워집니다.</>],
@@ -97,7 +97,7 @@ export default function GuidePage() {
 
       <Section id="order" title="주문 안내" note="손님이 직접 누르고, 옆에서 도와주면 됩니다" links={[['주문 화면', '/kiosk', 'bg-accent']]}>
         <Steps color="bg-accent" items={[
-          <>메뉴를 누르고 ICE나 HOT, 수량을 고른 뒤 <Key className="bg-accent text-white">담기</Key>를 눌러요.</>,
+          <>메뉴를 누르고 수량을 정한 뒤 <Key className="bg-accent text-white">담기</Key>를 눌러요. ICE와 HOT이 나오면 하나를 먼저 골라야 담겨요.</>,
           <>다 골랐으면 <Key className="bg-accent text-white">주문하기</Key>를 눌러요.</>,
           <><Key className="bg-soft text-ink">현금결제</Key>나 <Key className="bg-soft text-ink">계좌이체</Key>를 골라요. 계좌이체는 돈을 보낸 뒤 <Key className="bg-accent text-white">보냈어요, 주문하기</Key>까지 눌러야 접수돼요.</>,
           <>화면에 크게 나온 <b>주문 번호</b>를 기억하라고 알려 주세요. 10초 뒤 다음 손님 화면으로 돌아가요.</>,
@@ -132,7 +132,7 @@ export default function GuidePage() {
             </div>
           ))}
         </dl>
-        <p className="mt-5 rounded-2xl bg-danger-soft px-4 py-3 text-base leading-relaxed font-semibold text-danger">관리자 화면의 판매 통계에 있는 빨간 초기화 버튼은 누르지 마세요. 주문 기록이 모두 지워집니다.</p>
+        <p className="mt-5 rounded-2xl bg-danger-soft px-4 py-3 text-base leading-relaxed font-semibold text-danger">관리자 화면의 판매 통계에 있는 <b>날짜 초기화</b>와 <b>전체 초기화</b>는 누르지 마세요. 주문 기록이 지워집니다.</p>
       </Section>
     </main>
   );
