@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { MenuItem, PaymentInfo } from '@/lib/store';
 import { useOrders } from '@/lib/useOrders';
 import { useMenus } from '@/lib/useMenus';
-import WinterScene from '../WinterScene';
+import CambodiaScene from '../CambodiaScene';
 import QrCode from '../QrCode';
 
 const DONE_SCREEN_MS = 10_000;
@@ -258,8 +258,8 @@ export default function KioskPage() {
   // ── 주문 완료 화면 ──
   if (orderNum !== null) {
     return (
-      <div className="relative isolate flex h-dvh cursor-pointer flex-col items-center justify-center bg-night p-6 pb-[30vh] text-center text-white select-none" onClick={resetAll}>
-        <WinterScene className="absolute inset-x-0 bottom-0 -z-10 h-[32vh] w-full" />
+      <div className="relative isolate flex h-dvh cursor-pointer flex-col items-center justify-center bg-dusk p-6 pb-[30vh] text-center text-white select-none" onClick={resetAll}>
+        <CambodiaScene className="absolute inset-x-0 bottom-0 -z-10 h-[32vh] w-full" />
         <p className="text-3xl font-bold tracking-tight">주문이 완료되었습니다</p>
         <p className="mt-6 text-[min(48vw,25vh)] leading-none font-extrabold tracking-tighter tabular-nums">{orderNum}<span className="text-[.25em] font-bold tracking-normal">번</span></p>
         <p className="mt-6 text-xl">현황판에 이 번호가 나오면 받아가세요</p>
@@ -352,7 +352,7 @@ export default function KioskPage() {
     <div className="flex h-dvh flex-col overflow-hidden bg-ground lg:flex-row">
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="relative aspect-[1440/236] min-h-28 w-full">
-          <WinterScene className="h-full w-full" />
+          <CambodiaScene className="h-full w-full" />
           <h1 className="absolute top-5 left-5 text-3xl font-bold tracking-tight text-white">주문하기</h1>
         </div>
         <div className="space-y-6 p-5">

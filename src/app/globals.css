@@ -5,25 +5,25 @@
 @theme {
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
 
-  /* 겨울 디자인: 눈밭 바탕, 밤하늘 남색은 카페, 소나무 초록은 음식, 빨강은 주문 버튼 */
-  --color-ground: #e6eef5;
-  --color-soft: #e6ecf2;
-  --color-line: #cddae5;
-  --color-ink: #14243a;
-  --color-sub: #52647a;
+  /* 캄보디아 디자인: 쌀빛 바탕, 메콩강 파랑은 카페, 논 초록은 음식, 크로마 빨강은 주문 버튼 */
+  --color-ground: #f7f1e5;
+  --color-soft: #f0e8d9;
+  --color-line: #e2d6c1;
+  --color-ink: #2b1d17;
+  --color-sub: #6d5a4e;
 
-  --color-night: #152c4d;
+  --color-dusk: #6a1f33;
 
-  --color-accent: #b5273a;
-  --color-accent-dark: #8f1a2b;
-  --color-accent-soft: #fbecee;
+  --color-accent: #b3261e;
+  --color-accent-dark: #8f1a17;
+  --color-accent-soft: #fbebe7;
 
-  --color-cafe: #1f4470;
-  --color-cafe-dark: #153253;
-  --color-cafe-soft: #dbe7f2;
-  --color-food: #1d5c4a;
-  --color-food-dark: #124536;
-  --color-food-soft: #dcebe5;
+  --color-cafe: #1d5673;
+  --color-cafe-dark: #133f56;
+  --color-cafe-soft: #dfeaed;
+  --color-food: #3f6b22;
+  --color-food-dark: #2d5016;
+  --color-food-soft: #e7eed6;
 
   --color-danger: #d02c3c;
   --color-danger-soft: #fdecee;

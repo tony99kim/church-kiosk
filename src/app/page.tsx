@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import WinterScene from './WinterScene';
+import CambodiaScene from './CambodiaScene';
 
 const STATIONS = [
   { name: '카페', tile: 'bg-cafe-soft', button: 'bg-cafe active:bg-cafe-dark', prep: '/cafe', pickup: '/cafe-pickup', make: '음료 만들기', hand: '음료 건네기' },
@@ -11,8 +11,8 @@ export default function Home() {
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-center gap-4 p-5 sm:p-8">
       <h1 className="mb-2 text-3xl font-bold tracking-tight">교회 키오스크</h1>
       <nav className="grid gap-4 md:grid-cols-2">
-        <Link href="/kiosk" className="relative flex min-h-56 flex-col justify-end overflow-hidden rounded-3xl border border-line bg-night p-6 text-white active:opacity-90 md:row-span-2">
-          <WinterScene className="absolute inset-x-0 bottom-0 h-3/4 w-full" />
+        <Link href="/kiosk" className="relative flex min-h-56 flex-col justify-end overflow-hidden rounded-3xl border border-line bg-dusk p-6 text-white active:opacity-90 md:row-span-2">
+          <CambodiaScene className="absolute inset-x-0 bottom-0 h-3/4 w-full" />
           <span className="relative text-4xl font-bold tracking-tight">주문</span>
           <span className="relative mt-1 mb-auto text-lg">손님이 메뉴를 고르는 화면</span>
         </Link>

@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useOrders } from '@/lib/useOrders';
 import type { Order } from '@/lib/store';
-import WinterScene from '../WinterScene';
+import CambodiaScene from '../CambodiaScene';
 
 const PAGE_SIZE = 12;
 const PAGE_INTERVAL = 10000;
@@ -68,7 +68,7 @@ export default function DisplayPage() {
       {SIDES.map(side => (
         <section key={side.title} className="flex min-w-0 flex-1 flex-col">
           <div className="relative isolate flex shrink-0 items-center px-[1.6vw] py-[2vw] text-white">
-            <WinterScene className="absolute inset-0 -z-10 h-full w-full" />
+            <CambodiaScene className="absolute inset-0 -z-10 h-full w-full" />
             <h2 className="text-[3.4vw] leading-none font-extrabold tracking-tight">{side.title}</h2>
           </div>
           <div className="flex min-h-0 flex-1">
