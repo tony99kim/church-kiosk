@@ -67,7 +67,7 @@ export default function DisplayPage() {
     <div className="flex h-dvh gap-[0.4vw] overflow-hidden bg-line">
       {SIDES.map(side => (
         <section key={side.title} className="flex min-w-0 flex-1 flex-col">
-          <div className="relative isolate flex shrink-0 items-center px-[1.6vw] py-[2vw] text-white">
+          <div className="relative isolate flex shrink-0 items-center px-[1.6vw] py-[2.7vw] text-white">
             <CambodiaScene className="absolute inset-0 -z-10 h-full w-full" />
             <h2 className="text-[3.4vw] leading-none font-extrabold tracking-tight">{side.title}</h2>
           </div>

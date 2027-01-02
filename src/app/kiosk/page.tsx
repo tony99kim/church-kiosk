@@ -351,7 +351,7 @@ export default function KioskPage() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-ground lg:flex-row">
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="relative aspect-[1440/236] min-h-28 w-full">
+        <div className="relative aspect-[1440/262] min-h-28 w-full">
           <CambodiaScene className="h-full w-full" />
           <h1 className="absolute top-5 left-5 text-3xl font-bold tracking-tight text-white">주문하기</h1>
         </div>
