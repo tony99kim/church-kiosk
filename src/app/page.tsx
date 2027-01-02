@@ -37,6 +37,10 @@ export default function Home() {
           <span className="block text-xl font-bold">관리자</span>
           <span className="block text-sm text-sub">메뉴, 주문 취소, 판매 통계</span>
         </Link>
+        <Link href="/guide" className="rounded-3xl border border-line bg-soft p-5 active:bg-line md:col-span-2">
+          <span className="block text-xl font-bold">사용 설명서</span>
+          <span className="block text-sm text-sub">처음이라면 여기부터, 맡은 일별로 따라 하기</span>
+        </Link>
       </nav>
     </main>
   );
